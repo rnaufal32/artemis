@@ -121,6 +121,12 @@ final class Profile: Identifiable {
     @ObservationIgnored private(set) lazy var certificateTrust = CertificateTrust(
         fileURL: file("certificate-exceptions.json"), strictURL: file("strict-transport.json"))
     @ObservationIgnored private(set) lazy var pageIndex = FullTextIndex(fileURL: file("pagetext.sqlite"))
+
+    /// drops the indexed text of every page history says was visited in one of `spaces`
+    func forgetPageText(visitedIn spaces: Set<UUID>) async {
+        let urls = history.entries.filter { !$0.spaces.isDisjoint(with: spaces) }.map(\.url)
+        if !urls.isEmpty { await pageIndex.forget(urls) }
+    }
     @ObservationIgnored private(set) lazy var translationRules = TranslationRules(
         fileURL: file("translation-rules.json"))
     @ObservationIgnored private(set) lazy var pageWatches = PageWatchStore(fileURL: file("page-watches.json"))

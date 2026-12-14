@@ -1632,7 +1632,7 @@ final class TabManager {
     func reopenLastClosedTab() -> BrowserTab? {
         // a folder deleted with nothing in it has no tab to come back with
         if reopensFolderNext, let folder = closedFolders.first { return reopen(act: folder.act) }
-        return closedTabs.first.flatMap { reopen(act: $0.act) }
+        return reopenable.first.flatMap { reopen(act: $0.act) }
     }
 
     /// the closed stack as ⇧⌘T and the command bar see it: nothing from a space that has locked since,
@@ -2381,8 +2381,10 @@ final class TabManager {
 
     /// ⌃⇥'s order: every other tab this window reaches, in any space or profile, most recently used first
     var recentTabs: [BrowserTab] {
+        let shut: (Space) -> Bool = SpaceLock.shared.isLocked
         let reachable = core.allEssentials.filter { tab in spaces.contains { $0.profileID == tab.profileID } }
-        let pool = kind == .main ? reachable + spaces.flatMap(\.tabs) : currentSpace.tabs
+        let pool =
+            kind == .main ? reachable + spaces.filter { !shut($0) }.flatMap(\.tabs) : shut(currentSpace) ? [] : currentSpace.tabs
         return pool
             .filter { $0.id != selectedTabID && !$0.isHibernated }
             .sorted { $0.lastAccessed > $1.lastAccessed }
