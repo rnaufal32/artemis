@@ -7,8 +7,12 @@ import WebKit
 
 enum SortTabs {
     /// the model's half of a sort, a folder's name; a self-test swaps in a fixed answer
-    // shortcut: model folder naming unavailable here (Intelligence is not an add-on on this branch), local grouping names folders itself; upgrade when the add-on foundation lands
-    static var namer: (_ shares: [String], _ titles: [String]) async -> String? = { _, _ in nil }
+    static var namer: (_ shares: [String], _ titles: [String]) async -> String? = { shares, titles in
+        guard Addons.canRun(IntelligenceKeys.sortTabs),
+            let model = Addons.intelligence, !titles.contains(where: { model.looksLikeInjection(title: $0, context: nil) })
+        else { return nil }
+        return await model.folderName(shares: shares, titles: titles)
+    }
 
     /// characters of a page's own words a tab is grouped on
     private static let aboutLimit = 300
@@ -148,7 +152,7 @@ final class SortTabsPlan {
         isSorting = false
         for id in folders.filter({ $0.existing == nil && !$0.shares.isEmpty }).map(\.id) {
             guard let folder = folders.first(where: { $0.id == id }) else { continue }
-            let titles = folder.tabs.prefix(3).map { String(Intelligence.titleCore($0.displayTitle).prefix(48)) }
+            let titles = folder.tabs.prefix(3).map { String((Addons.intelligence?.titleCore($0.displayTitle) ?? $0.displayTitle).prefix(48)) }
             let hosts = folder.tabs.compactMap { ($0.url ?? $0.pendingURL)?.host() }
             guard let name = SortTabs.accepted(await SortTabs.namer(folder.shares, titles), shares: folder.shares, hosts: hosts),
                 let at = folders.firstIndex(where: { $0.id == id })
@@ -179,6 +183,7 @@ extension TabManager {
         let plan = SortTabsPlan(space: currentSpace)
         let index = UserDefaults.standard.bool(forKey: FullTextIndex.enabledKey) ? currentProfile.pageIndex : nil
         Task {
+            if Addons.canRun(IntelligenceKeys.sortTabs) { await Addons.intelligence?.prewarmSorting() }
             await plan.sort(index: index, selected: selectedTabID)
             isTidying = false
             // the window's ⌘Z must outlive the plan, and a space locked meanwhile stays as it was
