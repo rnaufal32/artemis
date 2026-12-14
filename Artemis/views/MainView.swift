@@ -302,6 +302,11 @@ struct MainView: View {
                 .animation(Motion.fade, value: tabManager.liveFolderDraft == nil)
         }
         .overlay {
+            PageWatchOverlay()
+                .animation(Motion.fade, value: tabManager.watchDraft == nil)
+                .animation(Motion.fade, value: tabManager.watchDraft?.isPicking)
+        }
+        .overlay {
             cardOverlay
                 .animation(Motion.pop, value: tabManager.card)
         }

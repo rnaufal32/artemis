@@ -364,6 +364,9 @@ struct ArtemisApp: App {
                 .keyboardShortcut(shortcuts[.translatePage])
                 .disabled(tabManager.unlockedContentTab?.url == nil)
 
+                Button("Watch for Changes…") { strip?.watchForChanges() }
+                    .disabled(strip?.watchableSpace(for: strip?.unlockedContentTab) == nil)
+
                 Divider()
 
                 Button((tabManager.selectedTab?.isMuted ?? false) ? "Unmute Tab" : "Mute Tab") {

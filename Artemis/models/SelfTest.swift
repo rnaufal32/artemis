@@ -1217,6 +1217,7 @@ enum SelfTest {
             ("sitepermissionprofiles", { testSitePermissionProfiles(manager: manager) }),
             ("webplatformpanels", { await testWebPlatformPanels(manager: manager) }),
             ("webnotifications", { await testWebNotifications(manager: manager) }),
+            ("watchpage", { await testWatchPage(manager: manager) }),
             ("appbadge", { await testAppBadge(manager: manager) }),
             ("reopenclosedtab", { await testReopenClosedTab(manager: manager) }),
             ("tabnames", { await testTabNames(manager: manager) }),
@@ -1501,6 +1502,7 @@ enum SelfTest {
         if groups.contains("cardshots") { await testCardVault(manager: manager, shots: true) }
         if groups.contains("spaceheadershots") { await stageSpaceHeaderShots(manager: manager) }
         if groups.contains("zapshots") { await stageZapShots(manager: manager) }
+        if groups.contains("watchpageshots") { await stageWatchPageShots(manager: manager) }
 
         forgetTestTraces(manager)
         for (key, choice) in zip(engineKeys, engineChoices) { UserDefaults.standard.set(choice, forKey: key) }

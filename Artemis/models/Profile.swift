@@ -123,6 +123,7 @@ final class Profile: Identifiable {
     @ObservationIgnored private(set) lazy var pageIndex = FullTextIndex(fileURL: file("pagetext.sqlite"))
     @ObservationIgnored private(set) lazy var translationRules = TranslationRules(
         fileURL: file("translation-rules.json"))
+    @ObservationIgnored private(set) lazy var pageWatches = PageWatchStore(fileURL: file("page-watches.json"))
 
     /// unset settings start from the app-wide ones, which are the default profile's
     init(

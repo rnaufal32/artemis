@@ -317,6 +317,8 @@ final class TabManager {
     var feedback: FeedbackDraft?
     /// the New Live Folder sheet, or nil when it isn't up
     var liveFolderDraft: LiveFolderDraft?
+    /// Watch for Changes…, or nil when it isn't up
+    var watchDraft: PageWatchDraft?
     var card: WindowCard?
     /// the ⇧-click Peek preview, belonging to no space; nil when closed
     var peekTab: BrowserTab?

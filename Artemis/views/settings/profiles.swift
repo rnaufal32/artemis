@@ -310,6 +310,8 @@ private struct ProfileDetail: View {
 
             TranslationSection(rules: profile.translationRules)
 
+            PageWatchSection(store: profile.pageWatches)
+
             if !profile.isDefault {
                 Button("Delete Profile…", role: .destructive) {
                     guard ProfileDeletion.confirm(profile, in: tabManager) else { return }

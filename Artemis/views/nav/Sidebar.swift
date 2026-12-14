@@ -2755,6 +2755,13 @@ struct TabRow: View {
                     .frame(height: 16)
                     .tooltip("Used by \(agent)" + advancedNote)
             }
+            if PageWatcher.isWatched(tab) {
+                Image(systemName: "eye")
+                    .font(.system(size: 10))
+                    .foregroundStyle(ink.opacity(0.5))
+                    .frame(height: 16)
+                    .tooltip("Watching for changes")
+            }
             if tab.isCapturing {
                 HoverIconButton(
                     tab.usesCamera ? "video.fill" : "mic.fill",

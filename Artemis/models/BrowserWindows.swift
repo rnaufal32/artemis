@@ -55,6 +55,7 @@ final class BrowserWindows {
     func register(_ manager: TabManager, for window: NSWindow) {
         registry[ObjectIdentifier(window)] = (window, manager)
         UndoRoute.shared.watch(window)
+        PageWatcher.shared.reschedule()
         if window.isKeyWindow || current == nil { current = manager }
         NotificationCenter.default.post(name: Self.didRegisterNotification, object: window)
         LiveRefresh.shared.reschedule()
