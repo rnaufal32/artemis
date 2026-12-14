@@ -91,3 +91,40 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
         }
     }
 }
+
+/// a window an extension made with `windows.create`. its pages are tabs of the browser window;
+/// to the extension it is a window of its own, gone when the last of them closes
+final class CreatedExtensionWindow: NSObject, WKWebExtensionWindow {
+    var pages: [BrowserTab]
+    weak var controller: WKWebExtensionController?
+    private let type: WKWebExtension.WindowType
+
+    init(pages: [BrowserTab], type: WKWebExtension.WindowType, controller: WKWebExtensionController) {
+        self.pages = pages
+        self.type = type
+        self.controller = controller
+    }
+
+    /// a page whose space has since locked drops out until it opens
+    private var shown: [BrowserTab] { pages.filter { !$0.isLockedAway } }
+
+    func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] { shown }
+
+    func activeTab(for context: WKWebExtensionContext) -> (any WKWebExtensionTab)? { shown.first }
+
+    func windowType(for context: WKWebExtensionContext) -> WKWebExtension.WindowType { type }
+
+    func focus(for context: WKWebExtensionContext) async throws {
+        try await MainActor.run {
+            guard let page = shown.first else { throw ExtensionManager.tabLocked }
+            page.manager?.selectedTabID = page.id
+        }
+    }
+
+    func close(for context: WKWebExtensionContext) async throws {
+        try await MainActor.run {
+            if shown.isEmpty { throw ExtensionManager.tabLocked }
+            for page in shown { page.manager?.close(page) }
+        }
+    }
+}
