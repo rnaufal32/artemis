@@ -1505,7 +1505,6 @@ enum SelfTest {
         if groups.contains("zapshots") { await stageZapShots(manager: manager) }
         if groups.contains("watchpageshots") { await stageWatchPageShots(manager: manager) }
         if groups.contains("askhistoryshots") { await testAskHistoryShots(manager: manager) }
-        if groups.contains("askhistoryshots") { await testAskHistoryShots(manager: manager) }
 
         forgetTestTraces(manager)
         for (key, choice) in zip(engineKeys, engineChoices) { UserDefaults.standard.set(choice, forKey: key) }
