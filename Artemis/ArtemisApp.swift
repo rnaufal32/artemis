@@ -254,9 +254,6 @@ struct ArtemisApp: App {
                     .keyboardShortcut(shortcuts[.restoreBackup])
                 Button("Import Bookmarks…") { importBookmarks() }
                     .keyboardShortcut(shortcuts[.importBookmarks])
-                Button("Import from Arc…") { ArcMigration.run(into: browser) }
-                    .keyboardShortcut(shortcuts[.importArc])
-                    .disabled(browser.importer != nil)
                 Button("Import from Browser…") { ImportModel.open(in: browser) }
                     .keyboardShortcut(shortcuts[.importBrowser])
                     .disabled(browser.importer != nil)

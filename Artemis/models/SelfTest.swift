@@ -1240,6 +1240,7 @@ enum SelfTest {
                 await testWhatsNewCard(manager: manager)
             }),
             ("browserimport", { await testBrowserImport(manager: manager) }),
+            ("importflow", { await testImportFlow(manager: manager) }),
             ("arcsecrets", { testArcSecrets(manager: manager) }),
             ("continuityandtranslation", { await testContinuityAndTranslation(manager: manager) }),
             ("translatepage", { await testTranslatePage(manager: manager) }),
@@ -1505,6 +1506,7 @@ enum SelfTest {
         if groups.contains("zapshots") { await stageZapShots(manager: manager) }
         if groups.contains("watchpageshots") { await stageWatchPageShots(manager: manager) }
         if groups.contains("askhistoryshots") { await testAskHistoryShots(manager: manager) }
+        if groups.contains("importflowshots") { await stageImportFlowShots(manager: manager) }
 
         forgetTestTraces(manager)
         for (key, choice) in zip(engineKeys, engineChoices) { UserDefaults.standard.set(choice, forKey: key) }
