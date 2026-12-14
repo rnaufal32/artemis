@@ -991,11 +991,14 @@ private struct CollapsedDownloadOverlay: View {
     var body: some View {
         ZStack {
             if collapsed, !peeking {
-                DownloadPill(isLanding: true)
-                    .frame(width: 240)
-                    .padding(.leading, max(edgeInset, 0) + 12)
-                    .padding(.bottom, max(edgeInset, 0) + 12)
-                    .environment(\.chromeInk, tabManager.blendedInk)
+                VStack(spacing: 8) {
+                    DownloadPill(isLanding: true)
+                    AgentPill()
+                }
+                .frame(width: 240)
+                .padding(.leading, max(edgeInset, 0) + 12)
+                .padding(.bottom, max(edgeInset, 0) + 12)
+                .environment(\.chromeInk, tabManager.blendedInk)
             }
         }
         .animation(Motion.pop, value: collapsed && DownloadManager.shared.shelf.isEmpty)

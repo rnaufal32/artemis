@@ -1921,6 +1921,7 @@ struct Sidebar: View, Equatable {
     private var bottomBar: some View {
         VStack(spacing: 8) {
             DownloadPill()
+            AgentPill()
             StoragePill()
             UpdatePill()
             bottomRow
