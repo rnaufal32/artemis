@@ -76,6 +76,7 @@ struct CommandBar: View {
         static let radius: CGFloat = Radius.panel
         static let inset: CGFloat = 8
         static let rowHeight: CGFloat = 40
+        static let headerHeight: CGFloat = 26
         /// a scoped list scrolls past this many rows
         static let scopedRows = 9
         static let button: CGFloat = 50
@@ -633,24 +634,28 @@ struct CommandBar: View {
 
     // MARK: - List
 
+    private var recallHeader: some View {
+        Text("From your history")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: Metrics.headerHeight, alignment: .bottomLeading)
+            .padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     private var resultsList: some View {
         let limit = scope == nil ? CommandBarEngine.rowLimit : Metrics.scopedRows
         let rows = items.reduce(0) { $0 + $1.rows }
         let visible = CGFloat(min(rows, limit))
         let recallStart = items.firstIndex { $0.isRecall }
+        let listHeight: CGFloat =
+            visible * Metrics.rowHeight + Metrics.inset * 2 + (recallStart == nil ? 0 : Metrics.headerHeight + 2)
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if index == recallStart {
-                            Text("From your history")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 12)
-                                .frame(maxWidth: .infinity, minHeight: Metrics.headerHeight, alignment: .bottomLeading)
-                                .padding(.bottom, 2)
-                                .accessibilityAddTraits(.isHeader)
-                        }
+                        if index == recallStart { recallHeader }
                         row(item, isSelected: index == selectedIndex)
                             .id(item.id)
                             .onTapGesture {
@@ -673,7 +678,7 @@ struct CommandBar: View {
             }
             .scrollDisabled(rows <= limit)
             .scrollIndicators(.never)
-            .frame(height: visible * Metrics.rowHeight + Metrics.inset * 2 + (recallStart == nil ? 0 : Metrics.headerHeight + 2))
+            .frame(height: listHeight)
             .onChange(of: selectedIndex) {
                 guard let id = selected?.id else { return }
                 proxy.scrollTo(id)

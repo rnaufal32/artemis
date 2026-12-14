@@ -47,6 +47,25 @@ final class SpaceLock {
         }
     }
 
+    /// locks every space again, as when the app loses focus
+    func relock() {
+        unlocked.removeAll()
+        let player = BrowserCore.shared.miniPlayer
+        if let tab = player.tab, tab.manager?.space(of: tab).map(isLocked) == true {
+            player.exitIfActive(for: tab)
+        }
+        for manager in BrowserWindows.shared.allManagers {
+            if manager.currentSpace.requiresUnlock { manager.closePeek() }
+            for space in manager.spaces + [manager.currentSpace] where space.requiresUnlock {
+                for page in space.tabs.compactMap(\.madeWebView) {
+                    AddonPlugins.shared.locked(page)
+                    page.isInspectable = false
+                }
+            }
+        }
+        BrowserWindows.shared.current?.offerHandoff()
+    }
+
     func isLocked(_ space: Space) -> Bool { space.requiresUnlock && !unlocked.contains(space.id) }
 
     /// the spaces locked right now, whose visits history leaves out until they open

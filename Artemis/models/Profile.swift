@@ -217,7 +217,8 @@ enum ProfileStore {
     static func setProxyConfigurations(_ configs: [ProxyConfiguration], for profile: UUID) {
         proxyConfigurations[profile] = configs
         dataStore(for: profile).proxyConfigurations = configs
-        WebRTCRelay.shared.setActive(!configs.isEmpty, in: profile)
+        // fork applies a profile's proxy to its incognito windows too
+        WebRTCRelay.shared.setActive(!configs.isEmpty, incognito: true, in: profile)
         for case let store as WKWebsiteDataStore in privateStores.keyEnumerator()
         where privateStores.object(forKey: store) as UUID? == profile {
             store.proxyConfigurations = configs

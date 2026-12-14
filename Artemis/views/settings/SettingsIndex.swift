@@ -61,6 +61,7 @@ nonisolated enum SettingID: String, CaseIterable, Sendable {
     case archiveAfter
     case translateTo
     case translationRules
+    case pageWatches
     case deleteProfile
     case savedPasswords
     case suggestedPasswords
@@ -415,6 +416,10 @@ nonisolated extension SettingID {
             SettingsEntry(
                 pane: .profiles, title: "Translation rules", section: "Translation",
                 keywords: ["always translate", "never translate", "translate exceptions"])
+        case .pageWatches:
+            SettingsEntry(
+                pane: .profiles, title: "Watched Pages", section: "Watched Pages",
+                keywords: ["watch for changes", "monitor page", "page alerts", "restock", "price"])
         case .deleteProfile:
             SettingsEntry(
                 pane: .profiles, title: "Delete Profile…",
@@ -934,6 +939,7 @@ nonisolated extension SettingID {
         case .translationRules:
             !ProfilesNavigator.shared.profile.translationRules.languages.isEmpty
                 || !ProfilesNavigator.shared.profile.translationRules.sites.isEmpty
+        case .pageWatches: !ProfilesNavigator.shared.profile.pageWatches.watches.isEmpty
         case .deleteProfile: !ProfilesNavigator.shared.profile.isDefault
         case .neverSaved: !PasswordStore.shared.neverSave.isEmpty
         case .updateBlocklists: ContentBlocker.shared.isActive

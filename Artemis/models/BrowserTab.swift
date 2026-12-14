@@ -703,12 +703,6 @@ final class BrowserTab: NSObject, Identifiable {
     /// a locked space's tab doesn't exist to an extension until the space opens
     var isLockedAway: Bool { SpaceLock.shared.unlocked(self, in: manager?.space(of: self)) == nil }
 
-    /// a locked space's tab doesn't exist to an extension until the space opens
-    var isLockedAway: Bool { SpaceLock.shared.unlocked(self, in: manager?.space(of: self)) == nil }
-
-    /// a locked space's tab doesn't exist to an extension until the space opens
-    var isLockedAway: Bool { SpaceLock.shared.unlocked(self, in: manager?.space(of: self)) == nil }
-
     /// an incognito page: its jar is non-persistent. every no-disk rule keys off this
     var isPrivate: Bool { !dataStore.isPersistent }
 
@@ -2823,9 +2817,6 @@ extension BrowserTab: WKWebExtensionTab {
     }
 
     func webView(for context: WKWebExtensionContext) -> WKWebView? { madeWebView }
-
-    /// a locked space's tab doesn't exist to an extension until the space opens
-    var isLockedAway: Bool { SpaceLock.shared.unlocked(self, in: manager?.space(of: self)) == nil }
 
     func url(for context: WKWebExtensionContext) -> URL? { url ?? lastAttemptedURL }
 

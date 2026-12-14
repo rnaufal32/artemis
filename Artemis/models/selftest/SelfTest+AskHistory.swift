@@ -142,7 +142,7 @@ extension SelfTest {
 
         record(
             "ask history: with no model, nothing reorders the section",
-            await HistoryRecall.rerank(question, found) == nil || Addons.canRun(IntelligenceKeys.askHistory))
+            (await HistoryRecall.rerank(question, found)) == nil || Intelligence.canRun(Intelligence.askHistoryKey))
         HistoryRecall.reranker = stubReranker
         let picked = await HistoryRecall.rerank(question, found) ?? []
         record(

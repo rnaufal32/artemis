@@ -137,6 +137,12 @@ extension View {
     func chromeGlass(in shape: some Shape, interactive: Bool = false, lit: Bool = false) -> some View {
         modifier(ChromeGlass(shape: shape, interactive: interactive, lit: lit))
     }
+
+    /// a url-bar button whose label is the bar's whole circle, laid out as the 22 pt box it sits in; applied after
+    /// the button's hover and tooltip, so they, its clicks, presses and focus all take the circle
+    func urlBarButton(_ inUrlBar: Bool = true) -> some View {
+        buttonStyle(.plain).padding(inUrlBar ? (22 - SidebarMetrics.standard.rowHeight) / 2 : 0)
+    }
 }
 
 private struct ChromeGlass<S: Shape>: ViewModifier {

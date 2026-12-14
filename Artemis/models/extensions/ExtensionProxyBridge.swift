@@ -49,6 +49,11 @@ final class ExtensionProxyBridge {
     }
     func activeProxy(in profile: UUID) -> BuiltProxy? { slots[profile]?.active }
 
+    /// an extension's incognito access changed: its proxy follows it in or out of incognito
+    func incognitoAccessChanged() {
+        for (profile, slot) in slots { ProfileStore.setProxyConfigurations(slot.active.map { [$0.config] } ?? [], for: profile) }
+    }
+
     func chromeProxyValue(in profile: UUID) -> [String: Any]? { slots[profile]?.value }
 
     /// the navigation delegate's answer to a 407 from the active proxy, which otherwise raises

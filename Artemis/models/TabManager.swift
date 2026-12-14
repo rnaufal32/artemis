@@ -1635,6 +1635,15 @@ final class TabManager {
         return closedTabs.first.flatMap { reopen(act: $0.act) }
     }
 
+    /// the closed stack as ⇧⌘T and the command bar see it: nothing from a space that has locked since,
+    /// and a pin or favourite that only slept while it still is one, still asleep
+    var reopenable: [ClosedTab] { closedTabs.filter(reopens) }
+
+    private func reopens(_ closed: ClosedTab) -> Bool {
+        closed.lockSpaceID.map { !SpaceLock.shared.lockedIDs.contains($0) } ?? true
+            && (!closed.sleeps || allTabs.contains { $0.id == closed.id && ($0.isPinned || $0.isEssential) && $0.pendingURL != nil })
+    }
+
     /// bring back every tab and folder `act` closed. it leaves ⌘Z either way, and
     /// ⌘Z then closes them again
     @discardableResult
@@ -2844,18 +2853,17 @@ final class TabManager {
     /// plus one for loose links; favourites join the profile's. nothing opens, and
     /// importing twice adds nothing. returns the space to land in
     @discardableResult
-    func importBookmarks(_ result: BookmarkImport.Result, into profileID: Profile.ID? = nil) -> Space? {
-        undo.disableUndoRegistration()
-        defer { undo.enableUndoRegistration() }
+    func importBookmarks(_ result: BookmarkImport.Result, from file: String = "Bookmarks", into profileID: Profile.ID? = nil) -> Space? {
         let profile = core.profile(profileID) ?? currentProfile
-        var landed = result.folders.map { pin($0.links, inSpaceNamed: $0.name, icon: $0.icon, profile: profile.id) }
-        if !result.loose.isEmpty {
-            landed.append(pin(result.loose, inSpaceNamed: "Imported", icon: nil, profile: profile.id))
-        }
+        let source = ImportedProfile(
+            id: UUID(), key: "\(profile.id)/\(result.tree)", name: file, folder: URL(filePath: "/"),
+            bookmarks: result.tree.map { ImportedItem($0, named: true) })
+        let browser = ImportedBrowser(name: file, bundleID: "file", family: .safari, root: URL(filePath: "/"), profiles: [source])
+        let haul = ImportBuilder.haul(browser, into: [source.id: profile.id], taking: [.bookmarks], names: [])
+        importBrowser(haul)
         addFavourites(result.favourites, to: profile)
-        if let first = landed.first { selectSpace(first) }
-        scheduleSave()
-        return landed.first
+        let folder = haul.bookmarks.first?.pinnedEntries.first?.id
+        return spaces.first { space in folder.map { space.folder($0) != nil } ?? false }
     }
 
     /// appends the links not already favourites to the profile's grid, unloaded
@@ -2905,7 +2913,9 @@ final class TabManager {
     /// folders, splits and pins intact, its bookmarks as a folder in the first space it lands in, its
     /// favourites and its archive. A space or bookmarks folder an earlier import made is left as it is.
     @discardableResult
-    func importBrowser(_ haul: ImportHaul) -> (spaces: [Space], bookmarks: Int, favourites: Int, archived: Int) {
+    func importBrowser(
+        _ haul: ImportHaul
+    ) -> (spaces: [Space], merged: Int, bookmarks: Int, extensions: Int, favourites: Int, archived: Int) {
         undo.disableUndoRegistration()
         defer { undo.enableUndoRegistration() }
         adoptProfiles(haul.profiles)
@@ -2920,6 +2930,13 @@ final class TabManager {
             if core.profile(data.profileID) == nil { data.profileID = Profile.defaultID }
             return Self.makeSpace(from: data)
         }
+        var merged = 0
+        for data in haul.spaces {
+            guard let target = spaces.first(where: { $0.id == data.id }) else { continue }
+            var data = data
+            data.profileID = target.profileID
+            merged += merge(Self.makeSpace(from: data), into: target, titles: haul.titles)
+        }
         for space in made {
             for tab in space.tabs {
                 wire(tab)
@@ -2933,10 +2950,18 @@ final class TabManager {
         if let untouched, made.contains(where: { $0.profileID == untouched.profileID }) { deleteSpace(untouched) }
 
         var bookmarks = 0
+        var extensions = 0
         var marked: Space?
         for carrier in haul.bookmarks {
-            guard let folder = carrier.pinnedEntries.first, !spaces.contains(where: { $0.folder(folder.id) != nil }),
-                let target = made.first(where: { $0.profileID == carrier.profileID })
+            guard let folder = carrier.pinnedEntries.first else { continue }
+            if let holder = spaces.first(where: { $0.folder(folder.id) != nil }) {
+                var data = carrier
+                data.profileID = holder.profileID
+                let added = merge(Self.makeSpace(from: data), into: holder, titles: haul.titles)
+                if haul.extensionFolders.contains(folder.id) { extensions += added } else { bookmarks += added }
+                continue
+            }
+            guard let target = made.first(where: { $0.profileID == carrier.profileID })
                     ?? spaces.first(where: { $0.profileID == carrier.profileID }) ?? made.first ?? spaces.first
             else { continue }
             var data = carrier
@@ -2953,7 +2978,7 @@ final class TabManager {
             target.folders += loose.folders
             target.pinnedEntries += loose.pinnedEntries
             target.normalizeTree()
-            bookmarks += loose.tabs.count
+            if haul.extensionFolders.contains(folder.id) { extensions += loose.tabs.count } else { bookmarks += loose.tabs.count }
             marked = marked ?? target
         }
 
@@ -2982,7 +3007,76 @@ final class TabManager {
         }
         if let first = made.first ?? marked { selectSpace(first) }
         scheduleSave()
-        return (made, bookmarks, favourites, archived)
+        return (made, merged, bookmarks, extensions, favourites, archived)
+    }
+
+    /// what an import added, gone without an archive entry, a reopen or an undo step
+    func forgetImported(spaces gone: [Space], tabs: Set<UUID>, folders: Set<UUID>) {
+        undo.disableUndoRegistration()
+        defer { undo.enableUndoRegistration() }
+        for space in gone { deleteSpace(space) }
+        for space in spaces where space.tabs.contains(where: { tabs.contains($0.id) }) || space.folders.contains(where: { folders.contains($0.id) }) {
+            for tab in space.tabs where tabs.contains(tab.id) {
+                detachFromSplit(tab)
+                letGo(of: tab)
+            }
+            space.tabs.removeAll { tabs.contains($0.id) }
+            space.folders.removeAll { folders.contains($0.id) }
+            space.normalizeTree()
+        }
+        let favourites = profiles.flatMap(\.essentials).filter { tabs.contains($0.id) }
+        for profile in profiles { profile.essentials.removeAll { tabs.contains($0.id) } }
+        for tab in favourites { letGo(of: tab) }
+        forgetEssentials(favourites)
+        SpotlightIndex.forget(.items(tabs))
+        scheduleSave()
+    }
+
+    /// `source`'s pinned tabs whose pages no space of `target`'s profile holds, added to `target`. A folder
+    /// joins the one with its id, or one of its name at the same level, else comes new. Returns how many came
+    private func merge(_ source: Space, into target: Space, titles: [String: String]) -> Int {
+        let held = Set(
+            spaces.filter { $0.profileID == target.profileID }.flatMap(\.tabs).flatMap {
+                [$0.pinnedURL, $0.url ?? $0.pendingURL].compactMap { $0?.absoluteString }
+            })
+        var added: [BrowserTab] = []
+        func fold(_ entries: [SidebarEntry], into list: inout [SidebarEntry]) {
+            for entry in entries {
+                switch entry {
+                case .tab(let id):
+                    guard let tab = source.tabs.first(where: { $0.id == id }),
+                        let page = (tab.pinnedURL ?? tab.pendingURL)?.absoluteString, !held.contains(page)
+                    else { continue }
+                    added.append(tab)
+                    list.append(entry)
+                case .folder(let id):
+                    guard let folder = source.folder(id) else { continue }
+                    let named = list.lazy.compactMap { entry -> TabFolder? in
+                        if case .folder(let id) = entry { target.folder(id) } else { nil }
+                    }.first { $0.name == folder.name }
+                    if let home = target.folder(id) ?? named {
+                        fold(folder.children, into: &home.children)
+                        continue
+                    }
+                    let before = added.count
+                    let home = TabFolder(name: folder.name, isExpanded: folder.isExpanded)
+                    fold(folder.children, into: &home.children)
+                    if added.count > before {
+                        target.folders.append(home)
+                        list.append(.folder(home.id))
+                    }
+                }
+            }
+        }
+        fold(source.pinnedEntries, into: &target.pinnedEntries)
+        for tab in added {
+            wire(tab)
+            ExtensionManager.shared.tabDidOpen(tab)
+            if let url = tab.pendingURL?.absoluteString, let title = titles[url] { tab.adopt(restoredTitle: title) }
+        }
+        target.tabs += added
+        target.normalizeTree()
+        return added.count
     }
 
     func deleteSpace(_ space: Space) {
@@ -3205,28 +3299,6 @@ final class TabManager {
         for data in incoming where core.profile(data.id) == nil {
             profiles.append(Self.makeProfile(from: data))
         }
-        scheduleSave()
-    }
-
-    /// what an import added, gone without an archive entry, a reopen or an undo step
-    func forgetImported(spaces gone: [Space], tabs: Set<UUID>, folders: Set<UUID>) {
-        undo.disableUndoRegistration()
-        defer { undo.enableUndoRegistration() }
-        for space in gone { deleteSpace(space) }
-        for space in spaces where space.tabs.contains(where: { tabs.contains($0.id) }) || space.folders.contains(where: { folders.contains($0.id) }) {
-            for tab in space.tabs where tabs.contains(tab.id) {
-                detachFromSplit(tab)
-                letGo(of: tab)
-            }
-            space.tabs.removeAll { tabs.contains($0.id) }
-            space.folders.removeAll { folders.contains($0.id) }
-            space.normalizeTree()
-        }
-        let favourites = profiles.flatMap(\.essentials).filter { tabs.contains($0.id) }
-        for profile in profiles { profile.essentials.removeAll { tabs.contains($0.id) } }
-        for tab in favourites { letGo(of: tab) }
-        forgetEssentials(favourites)
-        SpotlightIndex.forget(.items(tabs))
         scheduleSave()
     }
 

@@ -122,7 +122,7 @@ extension SelfTest {
 
     /// a trail shaped like a real profile, newest first: mostly short pages, a sixth of
     /// them multi-kilobyte search and sign-in urls, a fifth of the titles non-ascii
-    private static func historyFixture() -> [HistoryEntry] {
+    static func historyFixture() -> [HistoryEntry] {
         var state: UInt64 = 0x5EED
         func next(_ bound: Int) -> Int {
             state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407

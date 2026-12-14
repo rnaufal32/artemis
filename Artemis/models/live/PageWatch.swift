@@ -388,7 +388,7 @@ extension TabManager {
     }
 
     func watchForChanges() {
-        guard easelCaptureDraft == nil, let tab = unlockedContentTab, let space = watchableSpace(for: tab) else { return }
+        guard let tab = unlockedContentTab, let space = watchableSpace(for: tab) else { return }
         watchDraft = PageWatchDraft(tab: tab, space: space)
     }
 
