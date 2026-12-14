@@ -2341,6 +2341,7 @@ final class TabManager {
                 moveTab(tab, toSpace: space)
                 if space.id == currentSpace.id { selectedTabID = tab.id }
             }
+            let wasLoose = !tab.isPinned && space.tabs.contains { $0.id == tab.id } && !space.isFoldered(tab.id)
             detachFromSplit(tab)
             // a favourite dragged back into the list joins the space here
             if !space.tabs.contains(where: { $0.id == tab.id }) { space.tabs.append(tab) }
@@ -2358,6 +2359,8 @@ final class TabManager {
             // a reorder can land a tab amid another group's run — pull groups back
             // together so each stays one contiguous block
             regroupContiguous(in: space)
+            // a tab let loose in Today from a pin, folder, split or favourite starts its archive clock there
+            if !wasLoose, !tab.isPinned, !space.isFoldered(tab.id) { tab.touch() }
             scheduleSave()
         }
     }
@@ -2697,6 +2700,8 @@ final class TabManager {
                     && space.splitGroup(containing: tab.id) == nil
                     // a tab filed in a folder was put there on purpose
                     && !space.isFoldered(tab.id)
+                    // nor one still playing, capturing or driven by the agent
+                    && !tab.isPlayingMediaContent && !tab.isCapturing && tab.agentName == nil
                     && now.timeIntervalSince(tab.lastAccessed) >= interval
             }
             guard !stale.isEmpty else { continue }
@@ -3733,11 +3738,13 @@ final class TabManager {
             let space = currentSpace
             guard let group = space.splitGroup(containing: tab.id) else { return }
             let wasFocused = selectedTabID == tab.id
+            let survivor = wasFocused ? group.follower(of: tab.id) : nil
             group.removeLeaf(tab.id)
+            tab.touch()
             if group.leafCount < SplitGroup.minPanes {
                 dissolveSplit(group)
             } else {
-                if wasFocused, let survivor = group.tabIDs.first {
+                if let survivor {
                     selectedTabID = survivor
                 }
                 // the removed pane still sits between the survivors in the tab order

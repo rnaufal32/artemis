@@ -338,6 +338,14 @@ final class SplitGroup: Identifiable {
     var leafCount: Int { root.leafCount }
     func contains(_ id: UUID) -> Bool { root.contains(id) }
 
+    /// where `leader`'s links open: the other pane focused most recently, else the next one
+    func follower(of leader: UUID) -> UUID? {
+        let ids = tabIDs
+        guard let i = ids.firstIndex(of: leader), ids.count >= 2 else { return nil }
+        return [lastFocusedID].compactMap { $0 }.first { $0 != leader && contains($0) }
+            ?? ids[(i + 1) % ids.count]
+    }
+
     /// the root split's axis, `.columns` for a bare leaf
     var primaryAxis: SplitOrientation {
         if case .split(_, let axis, _) = root { return axis }
