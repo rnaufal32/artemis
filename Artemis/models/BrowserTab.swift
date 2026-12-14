@@ -36,7 +36,7 @@ private final class RetiredPage: NSObject, WKNavigationDelegate {
 
 /// private WKPreferences SPI: off keeps WebKit's own PiP out of pages, so only the mini-player floats video.
 /// called via `unsafeBitCast`; KVC can't reach an underscored setter
-@objc private protocol WKPreferencesPiPSPI {
+@objc protocol WKPreferencesPiPSPI {
     func _setAllowsPictureInPictureMediaPlayback(_ enabled: Bool)
 }
 
@@ -1423,6 +1423,7 @@ final class BrowserTab: NSObject, Identifiable {
         // an incognito page takes its parent profile's controllers; WebKit lets in
         // only the extensions with private access
         let isPrivate = dataStore?.isPersistent == false
+        if !isPrivate { configuration.setURLSchemeHandler(EaselPages.shared, forURLScheme: EaselPages.scheme) }
         let profile = dataStore.map(ProfileStore.proxyProfile(of:)) ?? Profile.defaultID
         configuration.webExtensionController = WebExtensionRuntime.controller(for: profile)
         configuration.userContentController = SharedWebContent.userContentController(for: profile, isPrivate: isPrivate)
@@ -1612,6 +1613,10 @@ final class BrowserTab: NSObject, Identifiable {
         asked = webView.go(to: item).map { ($0, { [weak self] in self?.go(to: item) }) }
     }
     func reload() {
+        if easelID != nil, let canvas = EaselPages.canvas(over: self) {
+            Task { await Addons.easels?.refresh(canvas) }
+            return
+        }
         if let url, reloadable(url) != url { return load(reloadable(url)) }
         asked = webView.reload().map { ($0, { [weak self] in self?.reload() }) }
     }
@@ -1895,6 +1900,7 @@ extension BrowserTab: WKNavigationDelegate {
         endRequestedLoad()
         manager?.denyPermissions(of: self)
         adoptCommittedURL()
+        EaselPages.shared.cover(self)
         adoptHomeLanding(own: navigatingAsHome)
         navigatingAsHome = false
         // every response before this commit has been decided
@@ -2159,6 +2165,7 @@ extension BrowserTab: WKNavigationDelegate {
         for navigationAction: WKNavigationAction, preferences: WKWebpagePreferences, in webView: WKWebView
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         if let reader { return (decide(navigationAction, in: reader), preferences) }
+        guard EaselPages.allows(navigationAction, in: self) else { return (.cancel, preferences) }
         let source = Self.sourceFrame(of: navigationAction)
         let userInitiated = navigationAction.spiValue(forKey: "_isUserInitiated") as? Bool == true
         if let frame = Self.handle(of: navigationAction.targetFrame) {
