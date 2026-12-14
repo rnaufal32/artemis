@@ -319,6 +319,9 @@ final class TabManager {
     var liveFolderDraft: LiveFolderDraft?
     /// Watch for Changes…, or nil when it isn't up
     var watchDraft: PageWatchDraft?
+    /// Tidy Tabs sedang berjalan; catatan hasil tidy terakhir untuk TidyPill
+    var isTidying = false
+    var tidyNote: TidyNote?
     var card: WindowCard?
     /// the ⇧-click Peek preview, belonging to no space; nil when closed
     var peekTab: BrowserTab?
@@ -4175,7 +4178,7 @@ final class TabManager {
     /// runs `body` as one ⌘Z named `action` that puts back whatever it moved, pinned,
     /// filed or tiled; a call inside another joins it, and a change to nothing registers nothing
     @discardableResult
-    private func recordingLayout<T>(_ action: String, _ body: () -> T) -> T {
+    func recordingLayout<T>(_ action: String, _ body: () -> T) -> T {
         guard layoutDepth == 0, undo.isUndoRegistrationEnabled else { return body() }
         layoutDepth += 1
         let before = sidebarLayout()

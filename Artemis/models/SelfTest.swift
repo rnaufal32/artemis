@@ -1213,6 +1213,7 @@ enum SelfTest {
             ("backmenu", { await testBackMenu(manager: manager) }),
             ("middleclick", { await testSidebarMiddleClick(manager: manager) }),
             ("splitpanemoves", { testSplitPaneMoves(manager: manager) }),
+            ("sorttabs", { await testSortTabs(manager: manager) }),
             ("sitepermissions", { await testSitePermissions(manager: manager) }),
             ("sitepermissionprofiles", { testSitePermissionProfiles(manager: manager) }),
             ("webplatformpanels", { await testWebPlatformPanels(manager: manager) }),

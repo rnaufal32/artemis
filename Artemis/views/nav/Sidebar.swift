@@ -1629,6 +1629,15 @@ struct Sidebar: View, Equatable {
                         }
                 }
             }
+            if tabManager.currentSpace.looseTodayCount >= TabManager.sortOfferCount, !tabManager.isTidying, tabManager.tidyNote == nil {
+                Button("Tidy Tabs") { tabManager.tidyTabs() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 28)
+            }
+            TidyPill()
             spacePager
         }
     }
