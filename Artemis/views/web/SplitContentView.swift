@@ -287,12 +287,11 @@ private struct SplitPane: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Split pane, \(tab.displayTitle)")
         .accessibilityActions {
-            Button(group.isLinked ? "Unlink Panes" : "Open Links in the Next Pane") {
-                let ids = group.tabIDs
+            Button(group.isLinked ? "Unlink Panes" : "Open Links in Other Pane") {
                 if group.isLinked {
                     tabManager.clearSplitLink(group)
-                } else if let i = ids.firstIndex(of: tab.id) {
-                    tabManager.setSplitLink(group, source: tab.id, target: ids[(i + 1) % ids.count])
+                } else if let follower = group.follower(of: tab.id) {
+                    tabManager.setSplitLink(group, source: tab.id, target: follower)
                 }
             }
             Button("Close This Pane") { tabManager.removeFromSplit(tab) }
@@ -308,6 +307,10 @@ private struct SplitPane: View {
         .animation(Motion.fade, value: flashing)
     }
 
+    private func paneTitle(_ id: BrowserTab.ID?) -> String {
+        tabManager.currentSpace.tabs.first { $0.id == id }?.displayTitle ?? "the other pane"
+    }
+
     @ViewBuilder
     private var linkBadge: some View {
         if isLinkSource || isLinkTarget {
@@ -315,7 +318,7 @@ private struct SplitPane: View {
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(accent)
                 .padding(8)
-                .tooltip(isLinkSource ? "Links here open in the linked pane" : "Receives links from the linked pane")
+                .tooltip(isLinkSource ? "Links open in \(paneTitle(group.linkTargetID))" : "Links from \(paneTitle(group.linkSourceID)) open here")
         }
     }
 }

@@ -3873,14 +3873,14 @@ final class TabManager {
         scheduleSave()
     }
 
-    /// group-level link toggle (sidebar block button): off → first pane feeds the
-    /// second; on → independent again
+    /// off → the focused pane feeds its `follower`; on → independent again
     func toggleSplitLinked(_ group: SplitGroup) {
         if group.isLinked {
             clearSplitLink(group)
-        } else {
-            let ids = group.tabIDs
-            if ids.count >= 2 { setSplitLink(group, source: ids[0], target: ids[1]) }
+        } else if let leader = [selectedTabID, group.lastFocusedID, group.tabIDs.first].compactMap({ $0 }).first(where: group.contains),
+            let follower = group.follower(of: leader)
+        {
+            setSplitLink(group, source: leader, target: follower)
         }
     }
 
@@ -3894,7 +3894,7 @@ final class TabManager {
             return true
         }
         guard let space = space(of: tab), let group = space.splitGroup(containing: tab.id),
-            group.isLinked, group.linkSourceID == tab.id,
+            ExternalSchemes.isInternal(url.scheme), group.isLinked, group.linkSourceID == tab.id,
             let targetID = group.linkTargetID,
             let target = space.tabs.first(where: { $0.id == targetID })
         else { return false }
