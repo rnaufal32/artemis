@@ -119,7 +119,7 @@ extension SelfTest {
         await press(preset.name)
         try? await Task.sleep(for: .seconds(1))
         await press(next.name)
-        let steps = editor()?.window.flatMap(UndoRoute.browserStack(in:))
+        let steps = editor()?.window.flatMap { UndoRoute.stack(in: $0) }
         let routed = steps != nil && steps === manager.themeSteps
         var walk: [Bool] = []
         var trace: [String] = []

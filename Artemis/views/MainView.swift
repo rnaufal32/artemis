@@ -349,8 +349,8 @@ struct MainView: View {
             // everything below runs once per app, not per window
             guard BrowserWindows.shared.claimLaunchWork() else { return }
 
-            if Intelligence.isOn(Intelligence.tidyTitlesKey) {
-                Task { await Intelligence.shared.prewarmChores() }
+            if UserDefaults.standard.bool(forKey: IntelligenceKeys.tidyTitles) {
+                Task { await Addons.intelligence?.prewarmChores() }
             }
             #if ARTEMIS_LAB
                 // dev hook: ARTEMIS_DIAG=ext dumps extension runtime state

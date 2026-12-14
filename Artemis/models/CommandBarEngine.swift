@@ -751,6 +751,16 @@ struct CommandBarEngine {
                 keywords: ["cards", "credit card", "debit card", "checkout", "pay", "autofill", "cvc", "cvv"],
                 run: { manager.toggleCardVault() }),
         ]
+        if Addons.ID.offered.contains(.easels), Addons.shared.installed.contains(.easels) {
+            out.append(CommandAction(
+                id: "new-easel", title: "New Easel", symbol: "rectangle.3.group",
+                keywords: ["board", "canvas", "whiteboard", "moodboard", "collage", "notes"], run: { manager.newEasel() }))
+            if Addons.shared.arcEaselImport {
+                out.append(CommandAction(
+                    id: "import-arc-easels", title: "Import Arc Easels…", symbol: "square.and.arrow.down",
+                    keywords: ["arc", "export all easels", "board"], run: { manager.chooseArcEasels() }))
+            }
+        }
         if Addons.shared.installed.contains(.capture) {
             out.append(CommandAction(
                 id: "captures", title: "Captures", symbol: "camera.viewfinder",
@@ -789,7 +799,10 @@ struct CommandBarEngine {
         // an incognito window has no spaces to add to and no way back out of the Library
         if manager.kind != .main {
             out.removeAll {
-                ["new-space", "new-live-folder", "import", "library", "history", "archive", "downloads", "captures"].contains($0.id)
+                [
+                    "new-space", "new-live-folder", "new-easel", "import-arc-easels", "import", "library", "history", "archive", "downloads",
+                    "captures",
+                ].contains($0.id)
             }
         }
 
@@ -831,6 +844,12 @@ struct CommandBarEngine {
                     run: { manager.newLiveFolder(fromFeed: feed, page: tab) }))
         }
 
+        if manager.canCaptureToEasel(tab), Addons.shared.installed.contains(.easels) {
+            out.append(
+                CommandAction(
+                    id: "capture-to-easel", title: "Capture to Easel…", symbol: "rectangle.3.group",
+                    keywords: ["easel", "board", "live", "snapshot"], run: { manager.captureToEasel() }))
+        }
         if tab.isReaderAvailable || tab.isReaderMode {
             out.append(
                 CommandAction(
@@ -875,6 +894,13 @@ struct CommandBarEngine {
                 id: "split", title: manager.displayedSplitGroup == nil ? "Split View" : "Unsplit",
                 symbol: "rectangle.split.2x1", keywords: ["pane", "side by side", "tile"],
                 run: { manager.toggleSplit() }))
+        if let group = manager.displayedSplitGroup {
+            out.append(
+                CommandAction(
+                    id: "split-link", title: group.isLinked ? "Unlink Panes" : "Open Links in Other Pane",
+                    symbol: "link", keywords: ["pane", "next", "follow", "split", "leader"],
+                    run: { manager.toggleSplitLinked(group) }))
+        }
         out.append(
             CommandAction(
                 id: "pip", title: "Picture in Picture", symbol: "pip",
@@ -945,16 +971,16 @@ struct CommandBarEngine {
                 CommandAction(
                     id: "capture", title: "Capture…", symbol: "camera.viewfinder",
                     keywords: ["screenshot", "element", "area", "region", "snip", "image"],
-                    run: { PageCaptureFlow.pick(on: tab) }))
+                    run: { Addons.capture?.pick(on: tab.webView) }))
             out.append(
                 CommandAction(
                     id: "capture-visible", title: "Capture Visible Area", symbol: "macwindow",
-                    keywords: ["screenshot", "image", "png"], run: { Task { await PageCaptureFlow.take(.visible, of: tab) } }))
+                    keywords: ["screenshot", "image", "png"], run: { Task { await Addons.capture?.take(.visible, of: tab.webView) } }))
             out.append(
                 CommandAction(
                     id: "export-image", title: "Capture Full Page", symbol: "arrow.up.and.down.text.horizontal",
                     keywords: ["screenshot", "image", "png", "save"],
-                    run: { Task { await PageCaptureFlow.take(.fullPage, of: tab) } }))
+                    run: { Task { await Addons.capture?.take(.fullPage, of: tab.webView) } }))
         }
         if tab.isCapturing {
             out.append(

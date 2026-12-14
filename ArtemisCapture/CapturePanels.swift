@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
+import ArtemisKit
 import SwiftUI
 
 private struct PanelSlider: View {
@@ -68,8 +69,8 @@ private struct InkRow: View {
             if none { pick("None", nil) }
             ForEach(CaptureInk.picks, id: \.name) { pick($0.name, $0.ink.faded(opacity)) }
             Spacer(minLength: 4)
-            ColorSwatchPicker(
-                color: Binding { ink.map { Color(cgColor: $0.cgColor) } ?? .clear } set: { new in
+            Capture.host.design.colorSwatch(
+                Binding { ink.map { Color(cgColor: $0.cgColor) } ?? .clear } set: { new in
                     guard let color = NSColor(new).usingColorSpace(.sRGB) else { return }
                     ink = CaptureInk(r: color.redComponent, g: color.greenComponent, b: color.blueComponent, a: opacity)
                 })
@@ -225,8 +226,8 @@ private struct CaptureLookControls: View {
                 .accessibilityLabel("\(backdrop.rawValue) Background")
                 .accessibilityAddTraits(look.backdrop == backdrop && look.solid == nil ? .isSelected : [])
             }
-            ColorSwatchPicker(
-                color: Binding {
+            Capture.host.design.colorSwatch(
+                Binding {
                     look.solid.map { Color(red: $0[0], green: $0[1], blue: $0[2]) } ?? .white
                 } set: { new in
                     guard let color = NSColor(new).usingColorSpace(.sRGB) else { return }
@@ -319,8 +320,7 @@ struct CaptureExportPanel: View {
         let export: CaptureExport
     }
 
-    static let compactKey = "captureExportCompact"
-    @AppStorage(Self.compactKey) private var isCompact = false
+    @AppStorage(CaptureKeys.exportCompact) private var isCompact = false
 
     private var preview: some View {
         ZStack {
@@ -462,11 +462,18 @@ struct CaptureScanPanel: View {
                     Text("Reading the capture…").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, minHeight: 40)
-            } else if editor.hits.isEmpty {
+            } else if editor.hits.isEmpty, editor.scan?.failure == nil {
                 Text("Nothing sensitive found.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 40)
             } else {
+                if editor.scan?.failure != nil {
+                    HStack(spacing: 8) {
+                        Text("Couldn't read all the text.").foregroundStyle(.secondary)
+                        Button("Try Again") { editor.showScan() }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(CaptureSensitive.Kind.allCases.filter { kind in editor.hits.contains { $0.kind == kind } }, id: \.self) { kind in
@@ -482,7 +489,7 @@ struct CaptureScanPanel: View {
                 Toggle("Warn before copying, saving or sharing", isOn: $warns)
                     .toggleStyle(.switch)
                     .controlSize(.mini)
-                InfoButton("The capture is read on this Mac and nothing is sent anywhere. Emails, phone numbers, cards, IBANs, keys, addresses and passwords are covered for you. Names, web addresses, file names, faces and codes are listed for you to cover.")
+                Capture.host.design.infoButton("The capture is read on this Mac and nothing is sent anywhere. Emails, phone numbers, cards, IBANs, keys, addresses and passwords are covered for you. Names, web addresses, file names, faces and codes are listed for you to cover.")
             }
         }
         .font(.callout)
@@ -603,7 +610,7 @@ struct CapturePresetsPanel: View {
                         .buttonStyle(.glass)
                         .controlSize(.small)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                    InfoButton("A preset keeps the look, the export settings and whether sensitive text is covered. The starred one is applied to every capture as it is taken.")
+                    Capture.host.design.infoButton("A preset keeps the look, the export settings and whether sensitive text is covered. The starred one is applied to every capture as it is taken.")
                 }
             }
         }
@@ -634,15 +641,16 @@ struct CapturePresetRows: View {
 
     var body: some View {
         let presets = CapturePreset.decoded(stored)
-        SettingsPlainRow(title: "Presets", info: "Each preset dresses, sizes and covers a capture in one step. Apply one from the capture editor, or to every capture as it is taken.") {
-            Button("New Preset") {
-                let fresh = CapturePreset(name: "New Preset")
-                CapturePreset.all += [fresh]
-                editing = fresh
-            }
-            .controlSize(.small)
-        }
-        .settingsAnchor(.capturesPresets)
+        Capture.host.design.settingsRow(
+            "Presets", info: "Each preset dresses, sizes and covers a capture in one step. Apply one from the capture editor, or to every capture as it is taken.",
+            setting: "capturesPresets",
+            control: AnyView(
+                Button("New Preset") {
+                    let fresh = CapturePreset(name: "New Preset")
+                    CapturePreset.all += [fresh]
+                    editing = fresh
+                }
+                .controlSize(.small)))
         .sheet(item: $editing) { preset in
             VStack(alignment: .trailing, spacing: 14) {
                 CapturePresetForm(id: preset.id)

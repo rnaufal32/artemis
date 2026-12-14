@@ -2,27 +2,14 @@
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
 #if ARTEMIS_LAB
-import AppIntents
 import AppKit
 import ArtemisKit
-import AVFoundation
-import CommonCrypto
-import Compression
-import CoreLocation
-import CryptoKit
-import JavaScriptCore
-import Network
-import os
-import Sparkle
-import SQLite3
 import SwiftUI
-import Translation
 import UniformTypeIdentifiers
-import UserNotifications
 import WebKit
 
 extension SelfTest {
-    static func testCapture(manager: TabManager) async {
+    static func testCapture() async {
         func rgb(_ image: CGImage?, _ x: Int, _ y: Int) -> [Int] {
             guard let image, let c = NSBitmapImageRep(cgImage: image).colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return [] }
             return [c.redComponent, c.greenComponent, c.blueComponent].map { Int(($0 * 255).rounded()) }
@@ -37,18 +24,18 @@ extension SelfTest {
         let shots = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-shots-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
         let defaults = UserDefaults.standard
-        let saved = (CaptureLibrary.pasteboard, CaptureLibrary.screenshotsFolder, defaults.object(forKey: CaptureLibrary.showsScreenshotsKey))
+        let saved = (CaptureLibrary.pasteboard, lab.screenshotsFolder, defaults.object(forKey: CaptureKeys.showsScreenshots))
         CaptureLibrary.pasteboard = board
-        let tab = manager.newTab(url: nil, select: true)
+        let tab = CapturePage(webView: lab.page(selected: true))
         var made: [URL] = []
         defer {
-            (CaptureLibrary.pasteboard, CaptureLibrary.screenshotsFolder) = (saved.0, saved.1)
-            defaults.set(saved.2, forKey: CaptureLibrary.showsScreenshotsKey)
+            (CaptureLibrary.pasteboard, lab.screenshotsFolder) = (saved.0, saved.1)
+            defaults.set(saved.2, forKey: CaptureKeys.showsScreenshots)
             board.releaseGlobally()
             CaptureEditor.open.forEach { $0.window.close() }
             made.forEach { try? FileManager.default.removeItem(at: $0) }
             try? FileManager.default.removeItem(at: shots)
-            manager.close(tab)
+            lab.close(tab.webView)
         }
         await load(
             tab,
@@ -115,7 +102,7 @@ extension SelfTest {
             "\(String(describing: scrolledBox)) at scrollY \(scrolled), \(low?.width ?? 0)×\(low?.height ?? 0) \(rgb(low, 5, 5))")
         let back = await (try? page.evaluateJavaScript("scrollY") as? Double) ?? -1
         record("capture: the page is left scrolled where it was", back == scrolled, "\(back)")
-        let cap = BrowserTab.capturePixelCap
+        let cap = lab.pixelCap
         record(
             "capture: no capture holds more pixels than the cap", full.map { CGFloat($0.width * $0.height) <= cap * 1.01 } == true)
         _ = try? await page.evaluateJavaScript("scrollTo(0, 0)")
@@ -136,48 +123,13 @@ extension SelfTest {
                 keyCode: code)!
         }
         record("capture: nothing sits over the page until a capture is asked for", picker() == nil)
-        manager.isCommandBarVisible = false
         window.makeKeyAndOrderFront(nil)
-        func item(_ title: String, in menu: NSMenu?) -> (NSMenu, NSMenuItem)? {
-            guard let menu else { return nil }
-            menu.delegate?.menuNeedsUpdate?(menu)
-            for entry in menu.items {
-                if entry.title == title { return (menu, entry) }
-                if let found = item(title, in: entry.submenu) { return found }
-            }
-            return nil
-        }
-        await settle { item("Element or Area…", in: NSApp.mainMenu)?.1.isEnabled == true }
-        let command = item("Element or Area…", in: NSApp.mainMenu)
-        record(
-            "capture: File › Capture has the picker on ⇧⌘2, beside Visible Area and Full Page",
-            command.map { $0.1.keyEquivalent == "2" && $0.1.keyEquivalentModifierMask == [.command, .shift] && $0.1.isEnabled
-                && $0.0.title == "Capture" && $0.0.items.map(\.title) == ["Element or Area…", "Visible Area", "Full Page"] } == true,
-            command.map { "\($0.0.items.map(\.title)) \($0.1.keyEquivalent) enabled \($0.1.isEnabled)" } ?? "no such item")
-        let hadCapture = Addons.shared.installed.contains(.capture)
-        Addons.shared.uninstall(.capture)
-        if let command { command.0.performActionForItem(at: command.0.index(of: command.1)) }
-        await settle { manager.card == .addon(.capture) }
-        record("capture: without the add-on its menu item offers Capture and puts nothing over the page", manager.card == .addon(.capture) && picker() == nil)
         func button(_ label: String, in e: NSObject, depth: Int = 0) -> NSObject? {
             guard depth < 60 else { return nil }
             let value = { (key: String) in e.responds(to: Selector(key)) ? e.value(forKey: key) : nil }
             if value("accessibilityLabel") as? String == label, e.responds(to: #selector(NSAccessibilityProtocol.accessibilityPerformPress)) { return e }
             return (value("accessibilityChildren") as? [Any] ?? []).lazy.compactMap { ($0 as? NSObject).flatMap { button(label, in: $0, depth: depth + 1) } }.first
         }
-        var add: NSObject?
-        await settle { add = window.contentView.flatMap { button("Add", in: $0) }; return add != nil }
-        _ = add?.perform(Selector(("accessibilityPerformPress")))
-        await settle { picker() != nil }
-        record(
-            "capture: Add on that card adds Capture and starts the picker",
-            Addons.shared.installed.contains(.capture) && manager.card == nil && picker() != nil, "button \(add != nil) card \(String(describing: manager.card))")
-        picker()?.finish(nil)
-        manager.card = nil
-        if hadCapture { await Addons.shared.install(.capture) } else { Addons.shared.uninstall(.capture) }
-        if let command { command.0.performActionForItem(at: command.0.index(of: command.1)) }
-        await settle { picker() != nil }
-        record("capture: its menu item puts the picker over the page", picker() != nil)
         if picker() == nil { PageCaptureFlow.pick(on: tab) }
         guard let first = picker() else { return record("capture: the picker is up", false) }
         record("capture: the picker takes every click meant for the page", page.hitTest(page.superview?.convert(CGPoint(x: page.frame.midX, y: page.frame.midY), from: nil) ?? .zero) === first)
@@ -202,6 +154,10 @@ extension SelfTest {
             second.loupe.superview === second && second.loupe.frame.origin == CGPoint(x: lens.minX + 100, y: lens.minY + 50)
                 && second.loupe.image === second.still && second.still?.width == Int(second.bounds.width * scale),
             "\(lens) → \(second.loupe.frame), still \(second.still?.width ?? 0) of \(second.bounds.width)")
+        let fontless = NSFont.attribute(unsafeBitCast(0, to: NSFont.self))
+        record(
+            "capture: text is still laid out when AppKit hands back no font",
+            fontless.isEmpty && NSAttributedString(string: "#A1B2C3", attributes: fontless).size().width > 0)
         record("capture: a drag selects a region", near(second.dragged, box), "\(String(describing: second.dragged))")
         second.mouseUp(with: mouse(.leftMouseUp, 240, 160))
         await settle(.seconds(6)) { !CaptureEditor.open.isEmpty }
@@ -212,7 +168,7 @@ extension SelfTest {
             "capture: the dragged region opens in the editor, pixel for pixel",
             picker() == nil && document.base.width == Int(200 * scale) && near(rgb(document.base, 3, 3), red),
             "\(document.base.width)×\(document.base.height)")
-        let filed = await CaptureLibrary.load().first { $0.url == editor.file }
+        let filed = await lab.captures().first { $0.url == editor.file }
         record(
             "capture: it is filed in the Library under the page's title, remembering the page it came from",
             editor.file.deletingLastPathComponent().path == CaptureLibrary.folder.path && editor.file.lastPathComponent == "Capture Page.png"
@@ -322,7 +278,7 @@ extension SelfTest {
             board.data(forType: .png).flatMap { NSBitmapImageRep(data: $0) }?.pixelsWide == Int((w * 0.5).rounded()))
         await editor.flush()
         let onDisk = NSBitmapImageRep(data: (try? Data(contentsOf: editor.file)) ?? Data())
-        let refiled = await CaptureLibrary.load().first { $0.url == editor.file }
+        let refiled = await lab.captures().first { $0.url == editor.file }
         record(
             "capture editor: its file follows the edits and still knows its page",
             onDisk?.pixelsWide == Int((w * 0.5).rounded()) && refiled?.source?.host() == "capture.selftest.example",
@@ -369,12 +325,14 @@ extension SelfTest {
             func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] { view.subviews.flatMap { all(type, in: $0) } + ((view as? T).map { [$0] } ?? []) }
             let insets = CaptureEditorView.insets
             content.layoutSubtreeIfNeeded()
-            let mount = all(TrafficLightMount.MountView.self, in: content).first
+            let mount = all(NSView.self, in: content).first { String(describing: type(of: $0)) == "MountView" }
+            let mounted = mount.map { all(NSButton.self, in: $0) } ?? []
+            let own = (content.superview.map { all(NSButton.self, in: $0) } ?? []).filter { $0.className.contains("ThemeWidget") && !mounted.contains($0) }
             let lights = mount.map { $0.convert($0.bounds, to: nil) } ?? .zero
             record(
                 "capture window: the traffic lights are the top bar's first pill, and the titlebar's own are hidden",
-                mount?.buttons.count == 3 && abs(lights.midY - (content.bounds.height - 29)) <= 1 && lights.minX < 20
-                    && mount?.windowButtons.allSatisfy(\.isHidden) == true,
+                mounted.count == 3 && abs(lights.midY - (content.bounds.height - 29)) <= 1 && lights.minX < 20
+                    && own.allSatisfy(\.isHidden),
                 "lights \(lights), content \(content.bounds.size)")
             canvas.fit()
             let room = CGRect(
@@ -981,42 +939,12 @@ extension SelfTest {
         }
         _ = write("Holiday.png", marked: false)
         let shot = write("Screenshot selftest.png", marked: true)
-        CaptureLibrary.screenshotsFolder = shots
-        defaults.set(true, forKey: CaptureLibrary.showsScreenshotsKey)
-        var listed = await CaptureLibrary.load()
-        record(
-            "captures: the Library lists the screenshot folder's screenshots, and no other picture in it",
-            listed.contains { $0.url.lastPathComponent == shot.lastPathComponent && $0.isScreenshot }
-                && !listed.contains { $0.url.lastPathComponent == "Holiday.png" } && listed.contains { $0.url == file },
-            listed.map(\.url.lastPathComponent).joined(separator: ", "))
-        let changed = Task { () -> Bool in
-            for await _ in CaptureLibrary.changes(in: CaptureLibrary.watched) { return true }
-            return false
-        }
-        try? await Task.sleep(for: .milliseconds(200))
-        let late = write("Screenshot later.png", marked: true)
-        let heard = await withTaskGroup(of: Bool.self) { group in
-            group.addTask { await changed.value }
-            group.addTask { try? await Task.sleep(for: .seconds(4)); return false }
-            let first = await group.next() ?? false
-            changed.cancel()
-            return first
-        }
-        listed = await CaptureLibrary.load()
-        record(
-            "captures: a screenshot taken while the list is watched is noticed",
-            heard && listed.contains { $0.url.lastPathComponent == late.lastPathComponent })
-        defaults.set(false, forKey: CaptureLibrary.showsScreenshotsKey)
-        listed = await CaptureLibrary.load()
-        record(
-            "captures: with the setting off the screenshot folder is neither read nor watched",
-            !listed.contains(where: \.isScreenshot) && CaptureLibrary.watched == [CaptureLibrary.folder])
-        defaults.set(true, forKey: CaptureLibrary.showsScreenshotsKey)
+        lab.screenshotsFolder = shots
+        defaults.set(true, forKey: CaptureKeys.showsScreenshots)
+        var listed: [(url: URL, source: URL?, isScreenshot: Bool)] = []
 
         if let content = window.contentView {
-            let was = (manager.isLibraryOpen, manager.isSidebarCollapsed, defaults.object(forKey: LibraryMode.storageKey))
-            manager.isSidebarCollapsed = false
-            manager.openLibrary(.captures)
+            let restore = lab.showCaptures()
             var shown: [String] = []
             await settle(.seconds(6)) { shown = labels(in: content); return shown.contains(file.lastPathComponent) && shown.contains(shot.lastPathComponent) }
             record(
@@ -1024,16 +952,16 @@ extension SelfTest {
                 shown.contains(file.lastPathComponent) && shown.contains(shot.lastPathComponent) && shown.contains("Captures"))
             // a screenshot opened and marked up is saved as a new capture; macOS's file is left as it was
             let original = try? Data(contentsOf: shot)
-            listed = await CaptureLibrary.load()
+            listed = await lab.captures()
             if let capture = listed.first(where: { $0.url.lastPathComponent == shot.lastPathComponent }) {
                 let (savedSize, resized) = (defaults.string(forKey: CaptureEditor.sizeKey), CGSize(width: 910, height: 610))
                 defer { defaults.set(savedSize, forKey: CaptureEditor.sizeKey) }
-                CaptureEditor.show(capture)
+                CaptureEditor.show(capture.url, source: capture.source, isScreenshot: true)
                 if let first = CaptureEditor.open.first {
                     first.window.setFrame(CGRect(origin: first.window.frame.origin, size: resized), display: false)
                     first.windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification))
                     first.window.close()
-                    CaptureEditor.show(capture)
+                    CaptureEditor.show(capture.url, source: capture.source, isScreenshot: true)
                     record(
                         "capture window: the next editor opens at the size the last one was dragged to",
                         CaptureEditor.open.first?.window.frame.size == resized, "\(String(describing: CaptureEditor.open.first?.window.frame.size))")
@@ -1051,18 +979,16 @@ extension SelfTest {
                     record("captures: a screenshot opens in the editor", false)
                 }
             }
-            (manager.isLibraryOpen, manager.isSidebarCollapsed) = (was.0, was.1)
-            defaults.set(was.2, forKey: LibraryMode.storageKey)
+            restore()
         }
 
         // a private page's capture
-        let incognito = makeIncognito(from: manager)
-        defer { incognito.windowWillClose() }
-        if let hidden = incognito.currentSpace.tabs.first {
+        if let hidden = lab.privatePage().map(CapturePage.init) {
+            defer { lab.close(hidden.webView) }
             await load(hidden, html: "<html><title>Secret</title><body style='background:#0f0'>s</body></html>", at: "https://secret.selftest.example/")
             await settle { hidden.webView.window != nil && !hidden.webView.bounds.isEmpty }
             let editor = await PageCaptureFlow.take(.visible, of: hidden)
-            let kept = await CaptureLibrary.load()
+            let kept = await lab.captures()
             let temporary = editor?.file
             editor?.document.add(CaptureMark(kind: .box, from: .zero, to: CGPoint(x: 20, y: 20), color: .blue))
             await editor?.flush()

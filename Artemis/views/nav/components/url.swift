@@ -62,12 +62,17 @@ struct UrlField: View {
                 CardVaultButton(tab: tab, isOnScreen: tabManager.isSidebarSettled)
             }
             PinnedExtensionsBar()
-            if !inToolbar {
+            if !inToolbar, tab?.easelID == nil {
                 if let tab { CopyURLButton(tab: tab) }
-                SiteSettingsButton(tab: tab)
+                // an accessibility element built with no page keeps the whole pill's frame
+                SiteSettingsButton(tab: tab).id(tab == nil)
             }
         }
-        .modifier(PillChrome(hugs: inToolbar, endsInButton: !inToolbar || pinned))
+        .background(alignment: .trailing) {
+            // an easel has no site button; this one stays only to present extensions' popups
+            if !inToolbar, tab?.easelID != nil { SiteSettingsButton(tab: tab).opacity(0).allowsHitTesting(false).accessibilityHidden(true) }
+        }
+        .modifier(PillChrome(hugs: inToolbar, endsInButton: (!inToolbar && tab?.easelID == nil) || pinned))
         .alignmentGuide(.address) { $0[HorizontalAlignment.center] }
         // the whole pill is tappable, not just the text
         .contentShape(Rectangle())
@@ -142,6 +147,7 @@ struct UrlField: View {
 
     static func displayText(for tab: BrowserTab?, full: Bool = false) -> String {
         guard let url = pageOrOpener(tab) else { return "Search or enter URL" }
+        if let tab, EaselPages.id(of: url) != nil { return tab.displayTitle }
         let named = origin(url)
         guard let host = named.host() else { return "Search or enter URL" }
         if full {
@@ -1075,7 +1081,7 @@ private struct SiteQuickActions: View {
         HStack(spacing: siteTileGap) {
             if tabManager.kind != .scout { pinTile }
             boostTile
-            ScreenshotTile(tab: tab, close: close)
+            if Addons.shared.installed.contains(.capture) { ScreenshotTile(tab: tab, close: close) }
             ShareTile(tab: tab)
         }
         .disabled(!hasPage)
@@ -1131,7 +1137,7 @@ private struct ScreenshotTile: View {
     private func take(_ area: CaptureArea) {
         showAreas = false
         close()
-        Task { await PageCaptureFlow.take(area, of: tab) }
+        Task { await Addons.capture?.take(area, of: tab.webView) }
     }
 }
 

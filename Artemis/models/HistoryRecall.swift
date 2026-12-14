@@ -204,7 +204,7 @@ nonisolated enum HistoryRecall {
     /// the model's order and reasons over `hits`; nil when it can't run or gives nothing usable
     static func rerank(_ question: String, _ hits: [RecallHit]) async -> [RecallHit]? {
         if let reranker { return await reranker(question, hits) }
-        let picks = await Intelligence.shared.recallPicks(question: question, hits: hits.map { ($0.title, $0.url, $0.visited, $0.why) })
+        let picks = await Addons.intelligence?.recallPicks(question: question, hits: hits.map { ($0.title, $0.url, $0.visited, $0.why) })
         return picks?.map { pick in
             var hit = hits[pick.index]
             hit.why = pick.why

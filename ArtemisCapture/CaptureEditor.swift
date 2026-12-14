@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
+import ArtemisKit
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -178,7 +179,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate {
     static let shapeKey = "captureShape"
     static let markerKey = "captureHighlightMarker"
     static let selectsKey = "captureSelectShape"
-    static let asksToDeleteKey = "captureAsksBeforeDelete"
+    static let asksToDeleteKey = CaptureKeys.asksToDelete
     static let blurKey = "captureBlurStrength"
     static let pixelKey = "capturePixelSize"
     static let textOnlyKey = "captureCoversTextOnly"
@@ -190,8 +191,8 @@ final class CaptureEditor: NSObject, NSWindowDelegate {
     static let sizeKey = "captureEditorSize"
 
     static let pixelatesKey = "captureRedactionPixelates"
-    static let warnsKey = "captureWarnsSensitive"
-    static let rulerZoomsKey = "captureRulerZooms"
+    static let warnsKey = CaptureKeys.warns
+    static let rulerZoomsKey = CaptureKeys.rulerZooms
     static var warns: Bool { UserDefaults.standard.object(forKey: warnsKey) as? Bool ?? true }
 
     enum Panel { case look, export, presets, scan, options, color, weight, dim, cover }
@@ -423,21 +424,22 @@ final class CaptureEditor: NSObject, NSWindowDelegate {
         if Self.warns {
             Task {
                 await read()
-                if !exposed.isEmpty, toast == nil { toast = "Sensitive Text Found (D)" }
+                if toast == nil, !exposed.isEmpty { toast = "Sensitive Text Found (D)" }
+                if toast == nil, scan?.failure != nil { toast = "Couldn't Read Text" }
             }
         }
     }
 
     /// opens a Library capture; an editor already showing it comes forward instead
-    static func show(_ capture: CaptureFile) {
-        if let showing = open.first(where: { $0.file == capture.url }) { return showing.window.makeKeyAndOrderFront(nil) }
-        guard let source = CGImageSourceCreateWithURL(capture.url as CFURL, nil),
+    static func show(_ file: URL, source page: URL?, isScreenshot: Bool) {
+        if let showing = open.first(where: { $0.file == file }) { return showing.window.makeKeyAndOrderFront(nil) }
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
             let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
         else { return NSSound.beep() }
         let dpi = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])?[kCGImagePropertyDPIWidth] as? CGFloat
         _ = CaptureEditor(
-            image: image, scale: dpi.map { max(1, ($0 / 72 * 100).rounded() / 100) } ?? NSScreen.main?.backingScaleFactor ?? 2, file: capture.url,
-            source: capture.source, isForeign: capture.isScreenshot, copied: false)
+            image: image, scale: dpi.map { max(1, ($0 / 72 * 100).rounded() / 100) } ?? NSScreen.main?.backingScaleFactor ?? 2, file: file,
+            source: page, isForeign: isScreenshot, copied: false)
     }
 
     // MARK: - Editing
@@ -532,8 +534,9 @@ final class CaptureEditor: NSObject, NSWindowDelegate {
         }
         self.selection = nil
         Task {
+            await read(again: true)
             let marks = await lines(action, in: selection)
-            if marks.isEmpty { toast = "No Text There" } else { document.add(marks) }
+            if marks.isEmpty { toast = scan?.failure == nil ? "No Text There" : "Couldn't Read Text" } else { document.add(marks) }
         }
     }
 
@@ -544,7 +547,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate {
             guard let now = self.laid, now.step == laid.step, self.selection == selection else { return }
             document.swap(now.ids, for: marks, merging: now.step)
             self.laid?.ids = Set(marks.map(\.id))
-            if marks.isEmpty { toast = "No Text There" }
+            if marks.isEmpty { toast = scan?.failure == nil ? "No Text There" : "Couldn't Read Text" }
         }
         guard textOnly, way.hidesText else { return lay([whole(way, over: selection)]) }
         let way = way
@@ -575,19 +578,19 @@ final class CaptureEditor: NSObject, NSWindowDelegate {
 
     // MARK: - Sensitive text
 
-    /// reads the capture's text once, on this Mac; later calls wait on the same reading
-    func read() async {
-        if reading == nil {
+    /// reads the capture's text once, on this Mac; later calls wait on the same reading. `again` reads afresh after a failed one
+    func read(again: Bool = false) async {
+        if reading == nil || again && scan?.failure != nil {
             let image = document.base
+            scan = nil
             reading = Task {
                 let found = await CaptureSensitive.scan(image)
-                let unsure = found.unsure.prefix(Intelligence.secretsAsked)
+                let host = Capture.host.capture
+                let unsure = found.unsure.prefix(host.secretsAsked)
                 var verdicts: [Bool]?
-                // never a server's model: a capture's text stays on this Mac
-                if !unsure.isEmpty, Intelligence.canRun(Intelligence.captureSecretsKey, inPrivate: true) {
-                    verdicts = await Intelligence.shared.secrets(among: unsure.map { ($0.text, $0.line) })
-                }
-                (scan, hits) = (found, found.hits(adding: verdicts, asked: Intelligence.secretsAsked))
+                if !unsure.isEmpty { verdicts = await host.secrets(among: unsure.map { ($0.text, $0.line) }) }
+                (scan, hits) = (found, found.hits(adding: verdicts, asked: host.secretsAsked))
+                fitted = nil
             }
         }
         await reading?.value
@@ -626,7 +629,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate {
 
     /// covers every secret still readable
     func redact() async {
-        await read()
+        await read(again: true)
         document.add(exposed.map(cover))
     }
 
@@ -638,23 +641,23 @@ final class CaptureEditor: NSObject, NSWindowDelegate {
     /// the text of the selection, else of everything that leaves, with any QR code's payload
     func copyText() {
         Task {
-            await read()
+            await read(again: true)
             guard let scan else { return }
             let lines = scan.text(in: selection ?? document.crop)
             let text = ([lines] + (selection == nil ? scan.codes : [])).filter { !$0.isEmpty }.joined(separator: "\n")
-            guard !text.isEmpty else { return toast = "No Text Found" }
+            guard !text.isEmpty else { return toast = scan.failure == nil ? "No Text Found" : "Couldn't Read Text" }
             CaptureLibrary.copy(text)
             toast = "Copied Text"
         }
     }
 
-    /// does `action` now, or asks first when the capture's text has been read and some of it is still readable
+    /// does `action` now, or asks first when the capture's text has been read and some of it is still readable or couldn't be read
     private func guarded(_ verb: String, _ action: @escaping () -> Void) {
         let exposed = exposed
-        guard Self.warns, !exposed.isEmpty, warning == nil else { return action() }
+        guard Self.warns, !exposed.isEmpty || scan?.failure != nil, warning == nil else { return action() }
         let alert = NSAlert()
-        alert.messageText = "This has \(CaptureSensitive.phrase(exposed.map(\.kind)))."
-        alert.addButton(withTitle: "\(pixelates ? "Pixelate" : "Blur") \(exposed.count == 1 ? "It" : "Them")")
+        alert.messageText = exposed.isEmpty ? "This capture's text couldn't be read." : "This has \(CaptureSensitive.phrase(exposed.map(\.kind)))."
+        alert.addButton(withTitle: exposed.isEmpty ? "Read Again" : "\(pixelates ? "Pixelate" : "Blur") \(exposed.count == 1 ? "It" : "Them")")
         alert.addButton(withTitle: "\(verb) Anyway")
         alert.addButton(withTitle: "Cancel")
         alert.showsSuppressionButton = true
@@ -664,6 +667,10 @@ final class CaptureEditor: NSObject, NSWindowDelegate {
             warning = nil
             if alert.suppressionButton?.state == .on { UserDefaults.standard.set(false, forKey: Self.warnsKey) }
             guard answer != .alertThirdButtonReturn else { return }
+            if answer == .alertFirstButtonReturn, exposed.isEmpty {
+                Task { await read(again: true); guarded(verb, action) }
+                return
+            }
             if answer == .alertFirstButtonReturn { document.add(exposed.map(cover)) }
             action()
         }
@@ -778,7 +785,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate {
             let asking = NSSavePanel()
             asking.allowedContentTypes = [export.format.type]
             asking.nameFieldStringValue = exportName
-            asking.directoryURL = DownloadManager.folder
+            asking.directoryURL = Capture.host.capture.downloadsFolder
             asking.beginSheetModal(for: window) { [self] answer in
                 guard answer == .OK, let chosen = asking.url else { return }
                 Task { await save(to: chosen) }
@@ -883,7 +890,7 @@ struct CaptureEditorView: View {
         CaptureCanvasHost(editor: editor)
             .overlay { GeometryReader { proxy in selectionBar(in: proxy.size) } }
             .overlay(alignment: .top) {
-                topBar.padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)).background(WindowDragStrip())
+                topBar.padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)).background(Capture.host.design.dragStrip())
             }
             .overlay(alignment: .top) {
                 if let toast = editor.toast {
@@ -905,6 +912,7 @@ struct CaptureEditorView: View {
                 try? await Task.sleep(for: .seconds(1.6))
                 if !Task.isCancelled { editor.toast = nil }
             }
+            .environment(\.addonDesign, Capture.host.design)
     }
 
     // MARK: - Selection
@@ -918,15 +926,15 @@ struct CaptureEditorView: View {
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.8))
                     .padding(.horizontal, 8)
-                BarButton("crop", "Crop", key: "↩") { editor.cropToSelection() }
+                BarButton("crop", "Crop", keys: ["↩"]) { editor.cropToSelection() }
                 BarButton("eraser", "Erase", isOn: editor.panel == .cover) { editor.panel = .cover }
                     .popover(isPresented: shows(.cover), arrowEdge: .top) { CaptureCoverPanel(editor: editor, applies: true) }
                 ForEach(CaptureAction.allCases.filter { !$0.hidesText }) { action in
-                    BarButton(action.symbol, action.rawValue, key: action.key.uppercased()) { editor.apply(action) }
+                    BarButton(action.symbol, action.rawValue, keys: [action.key.uppercased()]) { editor.apply(action) }
                 }
-                BarButton("doc.on.doc", "Copy Selection", key: "⌘C") { editor.copyGuarded() }
-                BarButton("text.viewfinder", "Copy Selection's Text", key: "T") { editor.copyText() }
-                BarButton("plus.magnifyingglass", "Zoom to Selection", key: "⌘2") { editor.canvas.zoomToSelection() }
+                BarButton("doc.on.doc", "Copy Selection", keys: ["⌘", "C"]) { editor.copyGuarded() }
+                BarButton("text.viewfinder", "Copy Selection's Text", keys: ["T"]) { editor.copyText() }
+                BarButton("plus.magnifyingglass", "Zoom to Selection", keys: ["⌘", "2"]) { editor.canvas.zoomToSelection() }
             }
             .padding(4)
             .background(.regularMaterial, in: .capsule)
@@ -945,13 +953,13 @@ struct CaptureEditorView: View {
     private var topBar: some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
-                TrafficLightMount()
-                    .frame(width: TrafficLightMount.width, height: TrafficLightMount.height)
+                Capture.host.design.trafficLights()
+                    .frame(width: Capture.host.design.trafficLightsSize.width, height: Capture.host.design.trafficLightsSize.height)
                     .padding(EdgeInsets(top: 3, leading: 0, bottom: 3, trailing: 8))
                     .glassEffect(.regular, in: .capsule)
                     .modifier(Bar(editor: editor))
                 group {
-                    BarButton("minus", "Zoom Out", key: "⌘−") { editor.canvas.setZoom(editor.zoom / 1.5) }
+                    BarButton("minus", "Zoom Out", keys: ["⌘", "-"]) { editor.canvas.setZoom(editor.zoom / 1.5) }
                     Button { editor.canvas.fit() } label: {
                         Text("\(Int((editor.zoom * 100).rounded()))%")
                             .font(.system(size: 11, weight: .medium).monospacedDigit())
@@ -960,9 +968,9 @@ struct CaptureEditorView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .tooltip("Zoom to Fit (⌘1) · Actual Size (⌘0)")
+                    .tooltip("Zoom to Fit", keys: ["⌘", "1"])
                     .accessibilityLabel("Zoom to Fit")
-                    BarButton("plus", "Zoom In", key: "⌘+") { editor.canvas.setZoom(editor.zoom * 1.5) }
+                    BarButton("plus", "Zoom In", keys: ["⌘", "+"]) { editor.canvas.setZoom(editor.zoom * 1.5) }
                 }
                 if document.crop != nil {
                     group { BarButton("arrow.up.left.and.arrow.down.right", "Uncrop") { document.setCrop(nil) } }
@@ -970,19 +978,19 @@ struct CaptureEditorView: View {
                 }
                 Spacer(minLength: 0)
                 group {
-                    BarButton("wand.and.stars", "Look", key: "K", isOn: editor.panel == .look) { editor.panel = .look }
+                    BarButton("wand.and.stars", "Look", keys: ["K"], isOn: editor.panel == .look) { editor.panel = .look }
                         .popover(isPresented: shows(.look), arrowEdge: .bottom) { CaptureLookPanel(editor: editor) }
-                    BarButton("square.stack.3d.up", "Presets", key: "J", isOn: editor.panel == .presets) { editor.panel = .presets }
+                    BarButton("square.stack.3d.up", "Presets", keys: ["J"], isOn: editor.panel == .presets) { editor.panel = .presets }
                         .popover(isPresented: shows(.presets), arrowEdge: .bottom) { CapturePresetsPanel(editor: editor) }
                 }
                 group {
-                    BarButton("eye.slash", "Scan for Sensitive Text", key: "D", isOn: editor.panel == .scan) { editor.showScan() }
+                    BarButton("eye.slash", "Scan for Sensitive Text", keys: ["D"], isOn: editor.panel == .scan) { editor.showScan() }
                         .popover(isPresented: shows(.scan), arrowEdge: .bottom) { CaptureScanPanel(editor: editor) }
-                    BarButton("text.viewfinder", "Copy Text", key: "⇧⌘C") { editor.copyText() }
+                    BarButton("text.viewfinder", "Copy Text", keys: ["⇧", "⌘", "C"]) { editor.copyText() }
                         .keyboardShortcut("c", modifiers: [.command, .shift])
                 }
                 group {
-                    BarButton("doc.on.doc", "Copy", key: "⌘C") { editor.copyGuarded() }
+                    BarButton("doc.on.doc", "Copy", keys: ["⌘", "C"]) { editor.copyGuarded() }
                         .keyboardShortcut("c")
                         .disabled(editor.isTyping)
                     Image(systemName: "hand.draw").modifier(BarFace(isOn: false))
@@ -1002,7 +1010,7 @@ struct CaptureEditorView: View {
                 .glassEffect(.regular.tint(.green).interactive(), in: .capsule)
                 .modifier(Bar(editor: editor))
                 .keyboardShortcut("s")
-                .tooltip("Export… (⌘S)")
+                .tooltip("Export…", keys: ["⌘", "S"])
                 .accessibilityLabel("Export…")
                 .popover(isPresented: shows(.export), arrowEdge: .bottom) { CaptureExportPanel(editor: editor) }
                 .background(ViewAnchor { editor.shareAnchor = $0 })
@@ -1017,17 +1025,17 @@ struct CaptureEditorView: View {
                 group {
                     ForEach(CaptureTool.allCases) { item in
                         BarButton(
-                            item == .shape ? editor.shape.symbol : item.symbol, item.rawValue, key: item == .shape ? "R, O, L" : item.key.uppercased(),
+                            item == .shape ? editor.shape.symbol : item.symbol, item.rawValue, keys: item == .shape ? ["R", "O", "L"] : [item.key.uppercased()],
                             isOn: editor.tool == item
                         ) { editor.tool = item }
                     }
                 }
                 options
                 group {
-                    BarButton("arrow.uturn.backward", "Undo", key: "⌘Z") { document.undo() }
+                    BarButton("arrow.uturn.backward", "Undo", keys: ["⌘", "Z"]) { document.undo() }
                         .keyboardShortcut("z")
                         .disabled(!document.canUndo || editor.isTyping)
-                    BarButton("arrow.uturn.forward", "Redo", key: "⇧⌘Z") { document.redo() }
+                    BarButton("arrow.uturn.forward", "Redo", keys: ["⇧", "⌘", "Z"]) { document.redo() }
                         .keyboardShortcut("z", modifiers: [.command, .shift])
                         .disabled(!document.canRedo || editor.isTyping)
                 }
@@ -1089,18 +1097,8 @@ struct CaptureEditorView: View {
                     .accessibilityLabel("Colour")
                     ForEach(Array(editor.pins.enumerated()), id: \.offset) { _, pin in
                         let isOn = editor.style.color.faded(1) == pin
-                        Button { editor.style.color = pin.faded(editor.style.color.a) } label: {
-                            Circle().fill(Color(cgColor: pin.cgColor))
-                                .overlay(Circle().strokeBorder(.white.opacity(isOn ? 0.95 : 0.3), lineWidth: isOn ? 1.5 : 1))
-                                .frame(width: 14, height: 14)
-                                .frame(width: 20, height: 30)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu { Button("Unpin") { editor.togglePin(pin) } }
-                        .tooltip("Pinned Colour")
-                        .accessibilityLabel("Pinned Colour")
-                        .accessibilityAddTraits(isOn ? .isSelected : [])
+                        BarDot(Color(cgColor: pin.cgColor), "Pinned Colour", isOn: isOn) { editor.style.color = pin.faded(editor.style.color.a) }
+                            .contextMenu { Button("Unpin") { editor.togglePin(pin) } }
                     }
                 }
                 if tool != .spotlight, tool != .highlight || editor.strokes {
@@ -1127,12 +1125,7 @@ struct CaptureEditorView: View {
         Binding { editor.panel == panel } set: { if !$0, editor.panel == panel { editor.panel = nil } }
     }
 
-    private func group(@ViewBuilder _ content: () -> some View) -> some View {
-        HStack(spacing: 2, content: content)
-            .padding(4)
-            .glassEffect(.regular, in: .capsule)
-            .modifier(Bar(editor: editor))
-    }
+    private func group(@ViewBuilder _ content: () -> some View) -> some View { BarGroup(content).modifier(Bar(editor: editor)) }
 }
 
 /// tells the editor where this bar is, for the canvas's cursor
@@ -1152,44 +1145,6 @@ private struct CaptureCanvasHost: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView { editor.canvas.scroll }
     func updateNSView(_ view: NSScrollView, context: Context) {}
-}
-
-private struct BarFace: ViewModifier {
-    let isOn: Bool
-    @State private var isHovering = false
-    @Environment(\.isEnabled) private var isEnabled
-
-    func body(content: Content) -> some View {
-        content
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(.white.opacity(isEnabled ? (isOn || isHovering ? 1 : 0.8) : 0.3))
-            .frame(width: 30, height: 30)
-            .background(.white.opacity(isOn ? 0.22 : isHovering && isEnabled ? 0.1 : 0), in: Circle())
-            .contentShape(Circle())
-            .onHover { isHovering = $0 }
-            .animation(Motion.hover, value: isHovering)
-    }
-}
-
-/// a round bar button; its tooltip carries `key`
-private struct BarButton: View {
-    let symbol: String
-    let label: String
-    var key: String?
-    var isOn = false
-    let action: () -> Void
-
-    init(_ symbol: String, _ label: String, key: String? = nil, isOn: Bool = false, action: @escaping () -> Void) {
-        (self.symbol, self.label, self.key, self.isOn, self.action) = (symbol, label, key, isOn, action)
-    }
-
-    var body: some View {
-        Button(action: action) { Image(systemName: symbol).modifier(BarFace(isOn: isOn)) }
-            .buttonStyle(.plain)
-            .tooltip(key.map { "\(label) (\($0))" } ?? label)
-            .accessibilityLabel(label)
-            .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
 }
 
 /// hands back the AppKit view behind a SwiftUI one, for AppKit pickers that anchor to a view

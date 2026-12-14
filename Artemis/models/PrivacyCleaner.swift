@@ -81,7 +81,7 @@ enum PrivacyCleaner {
 
         if targets.contains(.history) {
             profile.history.clear(since: since)
-            await Intelligence.shared.reset()
+            await Addons.intelligence?.reset()
             // the recently closed stack names pages too; a space since deleted counts as this profile's
             func isCleared(_ space: UUID, _ closedAt: Date) -> Bool {
                 closedAt >= since && (manager.spaces.first { $0.id == space }?.profileID ?? profile.id) == profile.id

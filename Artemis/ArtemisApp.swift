@@ -73,7 +73,7 @@ struct ArtemisApp: App {
         #endif
         // before anything saves a session, which would read as an existing install
         _ = Onboarding.isDue
-        Intelligence.adoptSwitches()
+        UserDefaults.standard.register(defaults: [IntelligenceKeys.sortTabs: true])
         SpaceHeaderStyle.adoptSwitch()
         FaviconStore.adoptGoogleSwitch()
         WindowChrome.clampStoredEdgeInset()
@@ -237,7 +237,7 @@ struct ArtemisApp: App {
                 .keyboardShortcut(shortcuts[.askPage])
                 .disabled(
                     addons.installed.contains(.intelligence)
-                        && (tabManager.unlockedContentTab?.url == nil || !Intelligence.canRun(Intelligence.askPageKey)))
+                        && (tabManager.unlockedContentTab?.url == nil || !Addons.canRun(IntelligenceKeys.askPage)))
 
                 Button(tabManager.isAgentPanelVisible ? "Hide Agent" : "Ask Agent…") {
                     guard addons.installed.contains(.agent) else { return tabManager.card = .addon(.agent) }
@@ -254,6 +254,10 @@ struct ArtemisApp: App {
                     .keyboardShortcut(shortcuts[.restoreBackup])
                 Button("Import Bookmarks…") { importBookmarks() }
                     .keyboardShortcut(shortcuts[.importBookmarks])
+                if Addons.ID.offered.contains(.easels), addons.arcEaselImport {
+                    Button("Import Arc Easels…") { tabManager.chooseArcEasels() }
+                        .disabled(tabManager.kind != .main)
+                }
                 Button("Import from Browser…") { ImportModel.open(in: browser) }
                     .keyboardShortcut(shortcuts[.importBrowser])
                     .disabled(browser.importer != nil)
@@ -363,6 +367,10 @@ struct ArtemisApp: App {
 
                 Button("Watch for Changes…") { strip?.watchForChanges() }
                     .disabled(strip?.watchableSpace(for: strip?.unlockedContentTab) == nil)
+                if Addons.ID.offered.contains(.easels) {
+                    Button("Capture to Easel…") { strip?.captureToEasel() }
+                        .disabled(strip?.canCaptureToEasel(strip?.unlockedContentTab) != true)
+                }
 
                 Divider()
 
@@ -761,8 +769,11 @@ struct ArtemisApp: App {
     private func capture(_ area: CaptureArea?) {
         guard addons.installed.contains(.capture) else { return tabManager.card = .addon(.capture) }
         guard let tab = tabManager.unlockedContentTab else { return }
-        guard let area else { return PageCaptureFlow.pick(on: tab) }
-        Task { await PageCaptureFlow.take(area, of: tab) }
+        guard let area else {
+            Addons.capture?.pick(on: tab.webView)
+            return
+        }
+        Task { await Addons.capture?.take(area, of: tab.webView) }
     }
 
     /// ⌘E: step through the pinned extensions, running each one's action
@@ -790,6 +801,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.shared = self
     }
 
+    /// a quit first lands the rule writes extension backgrounds hold while they start, waiting up to 5 s
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        ExtensionManager.shared.landHeldWrites { NSApp.reply(toApplicationShouldTerminate: true) } ? .terminateLater : .terminateNow
+    }
+
     /// every debounced or queued store write, made synchronously: a quit from
     /// the front never leaves `.active`, so `scenePhase` alone misses it
     func applicationWillTerminate(_ notification: Notification) {
@@ -803,7 +819,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WebApps.shared.saveNow()
         AutofillStore.shared.saveNow()
         PasswordStore.saveNow()
-        CaptureEditor.flushAllNow()
+        Addons.capture?.flushAll()
+        Addons.easels?.flushAll()
         AppStorageLocation.retryUnsavedNow()
         // a page's notifications die with its document
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()

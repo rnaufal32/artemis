@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
+import ArtemisKit
 import AppKit
 
 /// lets the document roam as far as the clip's edges, or until an edge of it is at the clip's middle if that is further
@@ -74,9 +75,8 @@ final class CaptureLoupe: NSView {
     private var edge: (down: Bool, high: Bool, color: CGColor, width: CGFloat)?
 
     /// the label's font is looked up once, not at every pointer move
-    private static let inked: [NSAttributedString.Key: Any] = [
-        .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.white,
-    ]
+    private static let inked = NSFont.attribute(.monospacedSystemFont(ofSize: 10, weight: .semibold))
+        .merging([.foregroundColor: NSColor.white]) { font, _ in font }
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }

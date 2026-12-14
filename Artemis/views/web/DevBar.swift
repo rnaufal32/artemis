@@ -43,7 +43,7 @@ struct DevBar: View {
                     console
                     button("network", "Network") { inspect("showResources") }
                     button("scope", "Inspect Element") { inspect("toggleElementSelection") }
-                    button("camera.viewfinder", "Capture Element or Area") { PageCaptureFlow.pick(on: tab) }
+                    button("camera.viewfinder", "Capture Element or Area") { Addons.capture?.pick(on: tab.webView) }
                 }
                 ActionCapsule {
                     HStack(spacing: 4) {
@@ -70,7 +70,7 @@ struct DevBar: View {
                 button("ellipsis", "More Developer Items") {
                     NativeMenu.popUp([
                         ("Network", { inspect("showResources") }), ("Inspect Element", { inspect("toggleElementSelection") }),
-                        ("Capture Element or Area", { PageCaptureFlow.pick(on: tab) }), nil,
+                        ("Capture Element or Area", { Addons.capture?.pick(on: tab.webView) }), nil,
                         ("Viewport…", { tab.devOpen = .size }), ("Appearance…", { tab.devOpen = .scheme }),
                         ("Open on Phone…", { tab.devOpen = .phone }),
                     ])

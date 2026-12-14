@@ -6,9 +6,9 @@ import SwiftUI
 
 /// the app's springs. `bounce` is the overshoot: 0 = critically damped, higher = more spring.
 /// it belongs on movement (slides, scale); pure fades stay flat so colour and opacity don't wobble
-enum Motion {
+@MainActor public enum Motion {
     /// macOS's Reduce Motion setting, kept current; every preset below honours it
-    private(set) static var reduceMotion: Bool = {
+    public private(set) static var reduceMotion: Bool = {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
             object: nil, queue: .main
@@ -31,86 +31,86 @@ enum Motion {
 
     /// the sidebar pinning in/out. a `Spring` so `BrowserShell` can drive the
     /// AppKit shell with the same physics SwiftUI uses
-    static var sidebarSpring: Spring { movingSpring(0.42, 0.16) }
-    static var sidebar: Animation { .spring(sidebarSpring) }
+    public static var sidebarSpring: Spring { movingSpring(0.42, 0.16) }
+    public static var sidebar: Animation { .spring(sidebarSpring) }
 
     /// the collapsed sidebar's edge-hover overlay sliding in: `sidebarSpring`'s
     /// bounce over the user's Reveal speed
-    static func sidebarRevealSpring(duration: Double) -> Spring {
+    public static func sidebarRevealSpring(duration: Double) -> Spring {
         movingSpring(duration, 0.16)
     }
 
     /// library ⇄ spaces panel slide, rail-width changes — gentle overshoot
-    static var panelSpring: Spring { movingSpring(0.40, 0.18) }
-    static var panel: Animation { .spring(panelSpring) }
+    public static var panelSpring: Spring { movingSpring(0.40, 0.18) }
+    public static var panel: Animation { .spring(panelSpring) }
 
     /// space carousel snapping to rest after a swipe release. a `Spring` so a
     /// chained swipe can ask where the strip is mid-settle
-    static var carouselSpring: Spring { movingSpring(0.45, 0.22) }
+    public static var carouselSpring: Spring { movingSpring(0.45, 0.22) }
 
     /// the mini-player panel springing in, settling into a corner, or reshaping
     /// to its video; `PanelMotion` steps it on the display clock
-    static var pipSpring: Spring { movingSpring(0.42, 0.18) }
-    static var carousel: Animation { .spring(carouselSpring) }
+    public static var pipSpring: Spring { movingSpring(0.42, 0.18) }
+    public static var carousel: Animation { .spring(carouselSpring) }
 
     /// the intro's full-screen sky settling into the browser window
-    static var landing: Animation { moving(0.9, 0.1) }
+    public static var landing: Animation { moving(0.9, 0.1) }
 
     /// the backdrop colour settling after a swipe release. no bounce: an
     /// overshoot would blend in a third space's colour
-    static var spaceColorSettle: Animation { .easeOut(duration: spaceColorSettleDuration) }
-    static var spaceColorSettleDuration: Double { reduceMotion ? 0.2 : 0.42 }
+    public static var spaceColorSettle: Animation { .easeOut(duration: spaceColorSettleDuration) }
+    public static var spaceColorSettleDuration: Double { reduceMotion ? 0.2 : 0.42 }
 
     /// small accents that should pop: selection, chevrons, inline reveals. a `Spring` so a layer can pop with the same physics
-    static let popSpring = Spring(duration: 0.30, bounce: 0.34)
-    static var pop: Animation { moving(popSpring.duration, popSpring.bounce) }
+    public static let popSpring = Spring(duration: 0.30, bounce: 0.34)
+    public static var pop: Animation { moving(popSpring.duration, popSpring.bounce) }
 
     /// the drag ghost reshaping between a tab row and a favourite tile
-    static var morph: Animation { moving(0.5, 0.36) }
+    public static var morph: Animation { moving(0.5, 0.36) }
 
     /// the url pill's glass growing into the address bar and shrinking back
-    static var address: Animation { moving(0.25, 0.18) }
+    public static var address: Animation { moving(0.25, 0.18) }
 
     /// a glass control swelling into its menu and settling back
-    static var menu: Animation { moving(0.42, 0.32) }
+    public static var menu: Animation { moving(0.42, 0.32) }
 
     /// hovers and quick toggles. a `Spring` so a layer can fade with the same physics
-    static var hoverSpring: Spring { movingSpring(0.22, 0.10) }
-    static var hover: Animation { moving(0.22, 0.10) }
+    public static var hoverSpring: Spring { movingSpring(0.22, 0.10) }
+    public static var hover: Animation { moving(0.22, 0.10) }
 
     /// the agent's mark travelling to where it will act
-    static var sprite: Animation { moving(0.3, 0.12) }
+    public static var sprite: Animation { moving(0.3, 0.12) }
 
     /// a surface trailing the pointer: no bounce, and slow enough to glide between the pointer's samples
-    static var follow: Animation { moving(0.55, 0) }
+    public static var follow: Animation { moving(0.55, 0) }
 
     /// a window leaving: a short accelerating fade with a slight shrink
-    static var exitDuration: Double { reduceMotion ? 0.1 : 0.15 }
+    public static var exitDuration: Double { reduceMotion ? 0.1 : 0.15 }
 
     /// a view sliding in from `edge`; a plain fade under Reduce Motion
-    static func slide(_ edge: Edge) -> AnyTransition {
+    public static func slide(_ edge: Edge) -> AnyTransition {
         reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity)
     }
 
     /// a view growing in from `scale`; a plain fade under Reduce Motion
-    static func grow(from scale: CGFloat, anchor: UnitPoint = .center) -> AnyTransition {
+    public static func grow(from scale: CGFloat, anchor: UnitPoint = .center) -> AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: scale, anchor: anchor))
     }
 
     /// opacity and colour cross-fades, with no bounce
-    static let fade = Animation.easeInOut(duration: 0.2)
+    public static let fade = Animation.easeInOut(duration: 0.2)
 
     /// a small surface answering the pointer at once, with no bounce
-    static let quick = Animation.easeOut(duration: 0.12)
+    public static let quick = Animation.easeOut(duration: 0.12)
 
     /// a load bar's fill catching up with the page's progress
-    static let progress = Animation.easeOut(duration: 0.25)
+    public static let progress = Animation.easeOut(duration: 0.25)
 
     /// the web card swapping pages, eased in and out by `PageStackView`
-    static let contentSwapDuration: TimeInterval = 0.08
+    public static let contentSwapDuration: TimeInterval = 0.08
 }
 
-extension CALayer {
+public extension CALayer {
     /// runs `keyPath` from `gap` off its model value back to it, in the render server. additive:
     /// the caller has already set the model, and a retarget mid-flight sums with slides still running
     func addSlide(_ keyPath: String, gap: CGFloat, curve: CABasicAnimation, key: String) {
@@ -122,7 +122,7 @@ extension CALayer {
     }
 }
 
-extension CASpringAnimation {
+public extension CASpringAnimation {
     /// `spring`'s render-server twin, run to rest
     convenience init(_ spring: Spring) {
         self.init(perceptualDuration: spring.duration, bounce: spring.bounce)

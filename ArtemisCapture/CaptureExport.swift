@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
+import ArtemisKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -123,8 +124,8 @@ nonisolated struct CapturePreset: Identifiable, Equatable, Codable, Sendable {
     /// covers every piece of sensitive text found
     var redacts = false
 
-    static let key = "capturePresets"
-    static let standingKey = "capturePresetDefault"
+    static let key = CaptureKeys.presets
+    static let standingKey = CaptureKeys.standingPreset
 
     /// fixed ids, so one can be the standing preset before the list is ever saved
     private static let starters = [
