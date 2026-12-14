@@ -43,8 +43,8 @@ nonisolated struct DownloadFile: Identifiable {
         let urls = try? FileManager.default.contentsOfDirectory(
             at: folder.resolvingSymlinksInPath(), includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
         return (urls ?? []).compactMap { url in
-            guard let values = try? url.resourceValues(forKeys: rankKeys), values.isDirectory != true,
-                values.isHidden != true
+            guard url.pathExtension != "download", let values = try? url.resourceValues(forKeys: rankKeys),
+                values.isDirectory != true, values.isHidden != true
             else { return nil }
             let date = values.addedToDirectoryDate ?? values.creationDate ?? values.contentModificationDate
             return (url, date ?? .distantPast)
@@ -665,9 +665,10 @@ struct LibrarySidebar: View {
         }
     }
 
-    private func filledList(_ visible: [DownloadFile]) -> some View {
+    private func filledList(_ visible: [DownloadFile], running: [DownloadItem]) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(running) { DownloadingRow(item: $0) }
                 ForEach(sections(visible), id: \.0) { label, sectionFiles in
                     if !label.isEmpty {
                         Text(label)
@@ -869,6 +870,23 @@ private struct DownloadFileRow: View {
             }
             .labelStyle(.titleAndIcon)
         }
+    }
+}
+
+private struct DownloadingRow: View {
+    let item: DownloadItem
+
+    var body: some View {
+        LibraryRow(
+            title: item.isPrivate ? "Private download" : item.filename, detail: item.progressText,
+            open: {}
+        ) {
+            ProgressView(value: item.fractionCompleted).progressViewStyle(.circular).controlSize(.small)
+        } trailing: { _ in
+            HoverIconButton("xmark", boxSize: 24, action: item.cancel).tooltip("Cancel")
+        }
+        .accessibilityAction(named: "Cancel", item.cancel)
+        .contextMenu { Button("Cancel", systemImage: "xmark", action: item.cancel).labelStyle(.titleAndIcon) }
     }
 }
 
