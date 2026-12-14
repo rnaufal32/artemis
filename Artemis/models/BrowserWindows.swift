@@ -16,6 +16,11 @@ final class BrowserWindows {
     /// act on
     private(set) var current: TabManager?
 
+    /// the browser window focused last while it is open
+    @ObservationIgnored private weak var lastBrowser: TabManager?
+    /// each restored window's space by window identifier, from the app state AppKit restores; read during launch
+    @ObservationIgnored var restoredSpaces: [String: Space.ID] = [:]
+
     private var registry: [ObjectIdentifier: (window: NSWindow, manager: TabManager)] = [:]
     @ObservationIgnored private var launchWorkClaimed = false
 
@@ -39,6 +44,7 @@ final class BrowserWindows {
                 guard let window = note.object as? NSWindow else { return }
                 if let manager = self?.registry[ObjectIdentifier(window)]?.manager {
                     self?.current = manager
+                    if manager.kind == .main { self?.lastBrowser = manager }
                     ExtensionManager.shared.windowDidFocus(manager)
                 }
             }
@@ -54,6 +60,7 @@ final class BrowserWindows {
 
     func register(_ manager: TabManager, for window: NSWindow) {
         registry[ObjectIdentifier(window)] = (window, manager)
+        showRestoredSpace(manager, in: window)
         UndoRoute.shared.watch(window)
         PageWatcher.shared.reschedule()
         if window.isKeyWindow || current == nil { current = manager }
@@ -67,6 +74,10 @@ final class BrowserWindows {
         entry.manager.windowWillClose()
         if current === entry.manager { current = registry.values.first?.manager }
         if entry.manager.kind == .main, mainManagers.isEmpty { seed = entry.manager }
+        if entry.manager.kind == .main {
+            // the saved window spaces name only open windows
+            NSApp.invalidateRestorableState()
+        }
     }
 
     /// true once per launch: the first window to ask runs the app-wide warm-ups
@@ -116,6 +127,32 @@ final class BrowserWindows {
 
     /// `browserScope`, or the seed while no browser window is open
     var browserOrSeed: TabManager? { browserScope ?? seed }
+
+    /// the space each browser window shows, by window identifier, for the app state AppKit saves
+    var spacesByWindow: [String: String] {
+        Dictionary(
+            mainManagers.compactMap { manager in window(of: manager)?.identifier.map { ($0.rawValue, manager.selectedSpaceID.uuidString) } },
+            uniquingKeysWith: { first, _ in first })
+    }
+
+    /// `saved` shown in each window it names: now for windows already registered, else as each registers
+    func restoreSpaces(_ saved: [String: Space.ID]) {
+        restoredSpaces = saved
+        for manager in mainManagers { if let window = window(of: manager) { showRestoredSpace(manager, in: window) } }
+    }
+
+    private func showRestoredSpace(_ manager: TabManager, in window: NSWindow) {
+        guard let key = window.identifier?.rawValue, let id = restoredSpaces.removeValue(forKey: key),
+            id != manager.selectedSpaceID, manager.spaces.contains(where: { $0.id == id }) else { return }
+        // the saved pick stays as it was; the page wakes behind the rule lists, as the launch page does
+        manager.selectedSpaceID = id
+        if let slot = manager.spaces.firstIndex(where: { $0.id == id }) {
+            // nothing animates this, so the carousel and the backdrop go to the slot by hand
+            manager.spacePagePosition = Double(slot)
+            manager.backdropPosition = Double(slot)
+        }
+        Task { await ContentBlocker.shared.untilRulesSettled(); manager.prepareCurrentSpace() }
+    }
 }
 
 /// registers the window's manager so menu commands can find it

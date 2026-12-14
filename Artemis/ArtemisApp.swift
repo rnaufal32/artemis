@@ -858,6 +858,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func application(_ app: NSApplication, willEncodeRestorableState coder: NSCoder) {
+        coder.encode(BrowserWindows.shared.spacesByWindow as NSDictionary, forKey: "windowSpaces")
+    }
+
+    func application(_ app: NSApplication, didDecodeRestorableState coder: NSCoder) {
+        let saved = coder.decodeObject(of: [NSDictionary.self, NSString.self], forKey: "windowSpaces") as? [String: String]
+        BrowserWindows.shared.restoreSpaces((saved ?? [:]).compactMapValues(UUID.init(uuidString:)))
+    }
+
     /// clicking the Dock icon with no browser window open brings one back. Returning
     /// true with nothing visible makes SwiftUI open a second one of its own
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
