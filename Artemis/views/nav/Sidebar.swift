@@ -2284,8 +2284,8 @@ private struct SplitSegmentCell: View {
             Text(tab.displayTitle)
                 .font(.system(size: metrics.fontSize))
                 .lineLimit(1)
-                .truncationMode(.tail)
                 .foregroundStyle(ink)
+                .fadesWhenTooLong(tab.displayTitle)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let shown {
                 HoverIconButton(boxSize: metrics.closeBoxSize, action: shown.action) {
@@ -2997,6 +2997,7 @@ private struct DragGhost: View {
                     .font(.system(size: metrics.fontSize))
                     .lineLimit(1)
                     .foregroundStyle(ink)
+                    .fadesWhenTooLong(tab.displayTitle)
                 Spacer(minLength: 0)
             }
             .padding(.leading, titleInset)
