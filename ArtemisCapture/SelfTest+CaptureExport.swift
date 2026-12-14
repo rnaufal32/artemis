@@ -2,34 +2,21 @@
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
 #if ARTEMIS_LAB
-import AppIntents
 import AppKit
 import ArtemisKit
-import AVFoundation
-import CommonCrypto
-import Compression
-import CoreLocation
-import CryptoKit
-import JavaScriptCore
-import Network
-import os
-import Sparkle
-import SQLite3
 import SwiftUI
-import Translation
 import UniformTypeIdentifiers
-import UserNotifications
 import WebKit
 
 extension SelfTest {
-    static func testCaptureExport(manager: TabManager) async {
+    static func testCaptureExport() async {
         let defaults = UserDefaults.standard
-        let keys = [CapturePreset.key, CapturePreset.standingKey, CaptureEditor.exportKey, CaptureExportPanel.compactKey]
+        let keys = [CapturePreset.key, CapturePreset.standingKey, CaptureEditor.exportKey, CaptureKeys.exportCompact]
         let saved = keys.map { defaults.object(forKey: $0) }
         let clipboard = CaptureLibrary.pasteboard
         CaptureLibrary.pasteboard = NSPasteboard(name: NSPasteboard.Name("artemis-selftest-captureexport-\(UUID().uuidString)"))
         keys.forEach { defaults.removeObject(forKey: $0) }
-        let tab = manager.newTab(url: nil, select: true)
+        let tab = CapturePage(webView: lab.page(selected: true))
         var made: [URL] = []
         defer {
             for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) }
@@ -37,7 +24,7 @@ extension SelfTest {
             CaptureLibrary.pasteboard = clipboard
             CaptureEditor.open.forEach { $0.window.close() }
             made.forEach { try? FileManager.default.removeItem(at: $0) }
-            manager.close(tab)
+            lab.close(tab.webView)
         }
         func rgb(_ image: CGImage?, _ x: Int, _ y: Int) -> [Int] {
             guard let image, let color = NSBitmapImageRep(cgImage: image).colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return [] }
@@ -270,7 +257,7 @@ extension SelfTest {
         var widths: [CGFloat] = []
         for compact in [false, true] {
             await settle(.seconds(5)) { popUp() == nil }
-            defaults.set(compact, forKey: CaptureExportPanel.compactKey)
+            defaults.set(compact, forKey: CaptureKeys.exportCompact)
             editor.panel = .export
             await settle { popUp() != nil && labelled("Export Size") != nil }
             widths.append(popUp()?.frame.width ?? 0)
@@ -281,8 +268,8 @@ extension SelfTest {
             widths.count == 2 && widths[1] > 200 && widths[0] > widths[1] + 200, "\(widths)")
         await settle(.seconds(5)) { popUp() == nil }
 
-        let paneBefore = defaults.string(forKey: SettingsView.paneKey)
-        SettingsSpotlight.shared.reveal(.capturesPresets)
+        let paneBefore = defaults.string(forKey: "settingsPane")
+        lab.reveal("capturesPresets")
         let settings = { NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.contains("Settings") == true } }
         await settle(.seconds(10)) { settings().map { labelled("Edit \(starters[0].name)", in: $0) != nil } == true }
         let rows = starters.filter { labelled("Edit \($0.name)", in: settings()) != nil && labelled("Delete \($0.name)", in: settings()) != nil }
@@ -300,9 +287,9 @@ extension SelfTest {
         let removed = await confirm(on: settings)
         await settle { CapturePreset.all.count == starters.count }
         record("capture presets: Settings deletes one after asking", removePressed && removed && CapturePreset.all == starters, "pressed \(removePressed) asked \(removed) \(CapturePreset.all.map(\.name))")
-        SettingsSpotlight.shared.lit = nil
+        lab.reveal(nil)
         settings()?.close()
-        defaults.set(paneBefore, forKey: SettingsView.paneKey)
+        defaults.set(paneBefore, forKey: "settingsPane")
 
         CapturePreset.all = starters
         let staged = out?.deletingLastPathComponent()

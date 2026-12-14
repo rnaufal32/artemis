@@ -410,17 +410,21 @@ private enum DownloadSort: String, CaseIterable, Identifiable {
 
 /// the Library's lists; a raw value is both the rail's label and what `storageKey` holds
 enum LibraryMode: String, CaseIterable {
-    case downloads = "Downloads", captures = "Captures", archive = "Archive"
+    case downloads = "Downloads", captures = "Captures", easels = "Easels", archive = "Archive"
     case history = "History"
 
     /// the list the Library opens on
     static let storageKey = "libraryLastMode"
+
+    /// the add-on whose list this is
+    var addon: Addons.ID? { self == .captures ? .capture : self == .easels ? .easels : nil }
 
     var icon: String {
         switch self {
         case .archive: "archivebox"
         case .downloads: "arrow.down.circle"
         case .captures: "camera.viewfinder"
+        case .easels: "rectangle.3.group"
         case .history: "clock.arrow.circlepath"
         }
     }
@@ -467,6 +471,8 @@ struct LibrarySidebar: View {
                 case .downloads: downloadsList
                 case .captures where !Addons.shared.installed.contains(.capture): downloadsList
                 case .captures: CapturesList(query: query)
+                case .easels where !Addons.shared.installed.contains(.easels): downloadsList
+                case .easels: EaselsList(query: query)
                 case .history: historyList
                 }
             }

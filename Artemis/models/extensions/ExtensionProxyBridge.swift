@@ -51,7 +51,7 @@ final class ExtensionProxyBridge {
 
     /// an extension's incognito access changed: its proxy follows it in or out of incognito
     func incognitoAccessChanged() {
-        for (profile, slot) in slots { ProfileStore.setProxyConfigurations(slot.active.map { [$0.config] } ?? [], for: profile) }
+        for (profile, slot) in slots { ProfileStore.setProxyConfigurations(slot.active.map { [$0.config] } ?? [], incognito: true, for: profile) }
     }
 
     func chromeProxyValue(in profile: UUID) -> [String: Any]? { slots[profile]?.value }
@@ -330,7 +330,7 @@ final class ExtensionProxyBridge {
         /// drop in-memory proxy state without touching what's on disk, for the self-test's restore
         func forgetForTesting(in profile: UUID) {
             slots[profile] = nil
-            ProfileStore.setProxyConfigurations([], for: profile)
+            ProfileStore.setProxyConfigurations([], incognito: true, for: profile)
         }
     #endif
 
@@ -409,7 +409,7 @@ final class ExtensionProxyBridge {
                 return clearProxy(in: profile)
             }
             slots[profile, default: Slot()].active = built
-            ProfileStore.setProxyConfigurations([built.config], for: profile)
+            ProfileStore.setProxyConfigurations([built.config], incognito: true, for: profile)
             // a reload without credentials 407s every request and macOS prompts for a password;
             // their arrival re-applies and reloads
             if reloadTabs && built.hasCredentials {
@@ -430,7 +430,7 @@ final class ExtensionProxyBridge {
     private func clearProxy(in profile: UUID) {
         let wasActive = slots[profile]?.active != nil
         slots[profile]?.active = nil
-        ProfileStore.setProxyConfigurations([], for: profile)
+        ProfileStore.setProxyConfigurations([], incognito: true, for: profile)
         if wasActive { Self.reloadLiveTabs(reason: "proxy off", in: profile) }
         debugLog("compat: proxy OFF")
     }

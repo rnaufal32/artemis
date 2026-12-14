@@ -12,7 +12,7 @@ struct OnboardingCards: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppIconChoice.storageKey) private var icon = AppIconChoice.bundled
     @AppStorage(BrowserToolbar.shownKey) private var showsToolbar = false
-    @AppStorage(Intelligence.tidyTitlesKey) private var tidiesNames = false
+    @AppStorage(IntelligenceKeys.tidyTitles) private var tidiesNames = false
     @State private var step = Step.bringAlong
     @State private var isForward = true
     @State private var browsers: [ImportedBrowser]?
@@ -25,7 +25,7 @@ struct OnboardingCards: View {
     @State private var picked: Set<String> = []
     @State private var starters: Set<String> = []
     @State private var isDefault = DefaultBrowser.isArtemis
-    @State private var canTidy = Intelligence.isReady && Addons.shared.installed.contains(.intelligence)
+    @State private var canTidy = (Addons.intelligence?.isReady ?? false) && Addons.shared.installed.contains(.intelligence)
     @State private var wanted = Addons.added
     /// the profile the cards set up, held from the start, as an import may switch to another
     @State private var profile: Profile

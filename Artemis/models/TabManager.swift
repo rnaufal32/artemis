@@ -322,6 +322,8 @@ final class TabManager {
     /// Tidy Tabs sedang berjalan; catatan hasil tidy terakhir untuk TidyPill
     var isTidying = false
     var tidyNote: TidyNote?
+    /// Capture to Easel…, or nil when it isn't up
+    var easelCaptureDraft: EaselCaptureDraft?
     var card: WindowCard?
     /// the ⇧-click Peek preview, belonging to no space; nil when closed
     var peekTab: BrowserTab?
@@ -1280,6 +1282,14 @@ final class TabManager {
         }
     }
 
+    /// a locked space on screen with no favourite open, or `overFavourite`: asks the owner to open it, and the caller acts on nothing
+    func asksToUnlock(overFavourite: Bool = false) -> Bool {
+        guard overFavourite || activeEssentialID == nil, SpaceLock.shared.isLocked(currentSpace) else { return false }
+        let space = currentSpace
+        Task { await SpaceLock.shared.unlock(space) }
+        return true
+    }
+
     /// the sidebar tab row or favourite under the pointer
     @ObservationIgnored weak var hoveredRow: BrowserTab?
 
@@ -1335,7 +1345,7 @@ final class TabManager {
     /// ask the on-device model for a short name for a pinned tab or favourite
     /// whose title is a mouthful; never touches a tab you named yourself
     private func tidyTitle(for tab: BrowserTab, url: URL, title: String) {
-        guard Intelligence.canRun(Intelligence.tidyTitlesKey, inPrivate: tab.isPrivate) else {
+        guard Addons.canRun(IntelligenceKeys.tidyTitles, inPrivate: tab.isPrivate) else {
             tidyBreadcrumb("skip (switch/readiness) \(url.host() ?? "?")")
             return
         }
@@ -1373,13 +1383,13 @@ final class TabManager {
 
             // the site's own name suits its front page only
             let isFrontPage = url.path().isEmpty || url.path() == "/"
-            var name = await Intelligence.shared.tidyTitle(
+            var name = await Addons.intelligence?.tidyTitle(
                 pageTitle: settled, host: url.host() ?? "", context: context,
                 isFrontPage: isFrontPage)
             // the model sometimes declines under back-to-back load
             if name == nil {
                 try? await Task.sleep(for: .milliseconds(600))
-                name = await Intelligence.shared.tidyTitle(
+                name = await Addons.intelligence?.tidyTitle(
                     pageTitle: settled, host: url.host() ?? "", context: context,
                     isFrontPage: isFrontPage)
             }
@@ -3885,14 +3895,14 @@ final class TabManager {
         scheduleSave()
     }
 
-    /// group-level link toggle (sidebar block button): off → first pane feeds the
-    /// second; on → independent again
+    /// off → the focused pane feeds its `follower`; on → independent again
     func toggleSplitLinked(_ group: SplitGroup) {
         if group.isLinked {
             clearSplitLink(group)
-        } else {
-            let ids = group.tabIDs
-            if ids.count >= 2 { setSplitLink(group, source: ids[0], target: ids[1]) }
+        } else if let leader = [selectedTabID, group.lastFocusedID, group.tabIDs.first].compactMap({ $0 }).first(where: group.contains),
+            let follower = group.follower(of: leader)
+        {
+            setSplitLink(group, source: leader, target: follower)
         }
     }
 
@@ -3906,7 +3916,7 @@ final class TabManager {
             return true
         }
         guard let space = space(of: tab), let group = space.splitGroup(containing: tab.id),
-            group.isLinked, group.linkSourceID == tab.id,
+            ExternalSchemes.isInternal(url.scheme), group.isLinked, group.linkSourceID == tab.id,
             let targetID = group.linkTargetID,
             let target = space.tabs.first(where: { $0.id == targetID })
         else { return false }

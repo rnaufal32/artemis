@@ -2,23 +2,10 @@
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
 #if ARTEMIS_LAB
-import AppIntents
 import AppKit
 import ArtemisKit
-import AVFoundation
-import CommonCrypto
-import Compression
-import CoreLocation
-import CryptoKit
-import JavaScriptCore
-import Network
-import os
-import Sparkle
-import SQLite3
 import SwiftUI
-import Translation
 import UniformTypeIdentifiers
-import UserNotifications
 import WebKit
 
 extension SelfTest {

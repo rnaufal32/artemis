@@ -246,7 +246,7 @@ struct CommandBar: View {
                 return
             }
             show(found.hits)
-            guard !found.hits.isEmpty, HistoryRecall.reranker != nil || Intelligence.canRun(Intelligence.askHistoryKey) else { return }
+            guard !found.hits.isEmpty, HistoryRecall.reranker != nil || Addons.canRun(IntelligenceKeys.askHistory) else { return }
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled, let picked = await HistoryRecall.rerank(found.query.question, found.hits), !Task.isCancelled
             else { return }

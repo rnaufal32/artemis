@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
+import ArtemisKit
 import AppKit
 import CoreImage
 import CoreText
@@ -508,8 +509,9 @@ final class CaptureDocument {
             let rgba = Self.pixels(of: piece, across: down ? 1 : count, down: down ? count : 1)
         else { return [] }
         // the widest channel's change into each pixel, signed
-        let steps = (1..<count).map { i in
-            (0..<3).map { Int(rgba[i * 4 + $0]) - Int(rgba[i * 4 - 4 + $0]) }.max { abs($0) < abs($1) } ?? 0
+        let steps: [Int] = (1..<count).map { (i: Int) -> Int in
+            let changes: [Int] = (0..<3).map { Int(rgba[i * 4 + $0]) - Int(rgba[i * 4 - 4 + $0]) }
+            return changes.max { abs($0) < abs($1) } ?? 0
         }
         var edges = [start], i = 0
         while i < steps.count {

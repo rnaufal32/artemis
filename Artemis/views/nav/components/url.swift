@@ -45,13 +45,11 @@ struct UrlField: View {
                 if tab?.isDevPage == true {
                     DevAddress(tab: tab, showsScheme: inToolbar)
                 } else {
-                    Text(Self.displayText(for: tab, full: inToolbar && showsFullURL))
-                        .font(.body)
-                        .foregroundStyle(ink.opacity(tab?.url == nil ? 0.45 : 0.9))
-                        .lineLimit(1)
-                        // a host cut short loses its start, never the registrable domain at its end
-                        .truncationMode(inToolbar && showsFullURL ? .tail : .head)
-                        .contentTransition(.opacity)
+                    // a host cut short loses its start, never the registrable domain at its end
+                    AddressText(tab: tab, full: inToolbar && showsFullURL, truncation: inToolbar && showsFullURL ? .tail : .head)
+                    .font(.body)
+                    .foregroundStyle(ink.opacity(tab?.url == nil ? 0.45 : 0.9))
+                    .contentTransition(.opacity)
                 }
             }
                 .frame(maxWidth: inToolbar ? nil : .infinity, alignment: .leading)
@@ -64,12 +62,17 @@ struct UrlField: View {
                 CardVaultButton(tab: tab, isOnScreen: tabManager.isSidebarSettled)
             }
             PinnedExtensionsBar()
-            if !inToolbar {
+            if !inToolbar, tab?.easelID == nil {
                 if let tab { CopyURLButton(tab: tab) }
-                SiteSettingsButton(tab: tab)
+                // an accessibility element built with no page keeps the whole pill's frame
+                SiteSettingsButton(tab: tab).id(tab == nil)
             }
         }
-        .modifier(PillChrome(hugs: inToolbar, endsInButton: !inToolbar || pinned))
+        .background(alignment: .trailing) {
+            // an easel has no site button; this one stays only to present extensions' popups
+            if !inToolbar, tab?.easelID != nil { SiteSettingsButton(tab: tab).opacity(0).allowsHitTesting(false).accessibilityHidden(true) }
+        }
+        .modifier(PillChrome(hugs: inToolbar, endsInButton: (!inToolbar && tab?.easelID == nil) || pinned))
         .alignmentGuide(.address) { $0[HorizontalAlignment.center] }
         // the whole pill is tappable, not just the text
         .contentShape(Rectangle())
@@ -85,7 +88,7 @@ struct UrlField: View {
                 }
                 .accessibilityElement()
                 .accessibilityLabel("Address")
-                .accessibilityValue(tab?.url?.absoluteString ?? "")
+                .accessibilityValue((Self.warnsNotSecure(tab) ? "Not Secure, " : "") + (Self.pageOrOpener(tab)?.absoluteString ?? ""))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { tabManager.editAddress() }
         }
@@ -121,13 +124,31 @@ struct UrlField: View {
         tab?.pendingDialog?.url ?? tab?.requestedURL ?? tab?.url ?? tab?.lastAttemptedURL
     }
 
-    static func displayText(for tab: BrowserTab?, full: Bool = false) -> String {
-        // a popup's blank first page belongs to, and may be written by, the page that opened it
+    /// plain http, or https through a certificate exception, off this machine and its local network,
+    /// judged on the origin the pill names
+    static func warnsNotSecure(_ tab: BrowserTab?) -> Bool {
+        guard let tab, let url = pageOrOpener(tab).map(origin),
+            !URLInput.isLocal(url.host()?.lowercased() ?? "")
+        else { return false }
+        return url.scheme == "http" || url.scheme == "https" && url == tab.url && !tab.isSecure
+    }
+
+    /// a popup's blank first page belongs to, and may be written by, the page that opened it
+    private static func pageOrOpener(_ tab: BrowserTab?) -> URL? {
         let page = shownURL(for: tab)
         let opener = (page.map { $0.scheme == "about" } ?? true) ? tab?.openerOrigin.flatMap(URL.init(string:)) : nil
-        guard let url = opener ?? page else { return "Search or enter URL" }
-        // a blob: address is named by the origin that made it
-        let named = url.scheme == "blob" ? URL(string: String(url.absoluteString.dropFirst(5))) ?? url : url
+        return opener ?? page
+    }
+
+    /// a blob: address is named by the origin that made it
+    private static func origin(_ url: URL) -> URL {
+        url.scheme == "blob" ? URL(string: String(url.absoluteString.dropFirst(5))) ?? url : url
+    }
+
+    static func displayText(for tab: BrowserTab?, full: Bool = false) -> String {
+        guard let url = pageOrOpener(tab) else { return "Search or enter URL" }
+        if let tab, EaselPages.id(of: url) != nil { return tab.displayTitle }
+        let named = origin(url)
         guard let host = named.host() else { return "Search or enter URL" }
         if full {
             var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -1060,7 +1081,7 @@ private struct SiteQuickActions: View {
         HStack(spacing: siteTileGap) {
             if tabManager.kind != .scout { pinTile }
             boostTile
-            ScreenshotTile(tab: tab, close: close)
+            if Addons.shared.installed.contains(.capture) { ScreenshotTile(tab: tab, close: close) }
             ShareTile(tab: tab)
         }
         .disabled(!hasPage)
@@ -1116,7 +1137,7 @@ private struct ScreenshotTile: View {
     private func take(_ area: CaptureArea) {
         showAreas = false
         close()
-        Task { await PageCaptureFlow.take(area, of: tab) }
+        Task { await Addons.capture?.take(area, of: tab.webView) }
     }
 }
 
@@ -1411,4 +1432,25 @@ private struct SidebarHold: ViewModifier {
                 if holding { tabManager.isSidebarPopoverOpen = false }
             }
     }
+}
+
+/// the pill's address, marked where `UrlField.warnsNotSecure` says; on a narrow pill the words give way, the mark stays
+struct AddressText: View {
+    let tab: BrowserTab?
+    var full = false
+    var truncation: Text.TruncationMode = .head
+
+    var body: some View {
+        let address = Text(UrlField.displayText(for: tab, full: full)).lineLimit(1)
+        if UrlField.warnsNotSecure(tab) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) { mark; Text("Not Secure ·").accessibilityHidden(true); address }
+                HStack(spacing: 4) { mark; address.truncationMode(truncation) }
+            }
+        } else {
+            address.truncationMode(truncation)
+        }
+    }
+
+    private var mark: some View { Image(systemName: "exclamationmark.triangle.fill").accessibilityLabel("Not Secure") }
 }

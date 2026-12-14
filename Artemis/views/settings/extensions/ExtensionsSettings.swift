@@ -188,7 +188,7 @@ enum BoostFile {
 }
 
 /// off until the owner reads it here and approves it
-private struct BoostsSection: View {
+struct BoostsSection: View {
     @State private var removing: UUID?
     @State private var store = BoostStore.shared
     @AppStorage(BoostInjection.enabledKey) private var isEnabled = true

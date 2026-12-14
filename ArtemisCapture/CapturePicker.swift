@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
+import ArtemisKit
 import AppKit
 import SwiftUI
 
@@ -8,7 +9,7 @@ import SwiftUI
 @MainActor
 enum PageCaptureFlow {
     /// puts the picker over `tab`'s page; a second call while one is up dismisses it
-    static func pick(on tab: BrowserTab) {
+    static func pick(on tab: CapturePage) {
         let page = tab.webView
         if let showing = page.subviews.lazy.compactMap({ $0 as? CapturePicker }).first { return showing.finish(nil) }
         guard !page.bounds.isEmpty, let window = page.window else { return }
@@ -22,7 +23,7 @@ enum PageCaptureFlow {
     /// captures `area`, copies it, files it in the Library and opens it in the editor; a private
     /// page's capture stays out of the Library and forgets where it came from
     @discardableResult
-    static func take(_ area: CaptureArea, of tab: BrowserTab) async -> CaptureEditor? {
+    static func take(_ area: CaptureArea, of tab: CapturePage) async -> CaptureEditor? {
         guard let image = await tab.capture(area) else {
             NSSound.beep()
             return nil
@@ -68,7 +69,7 @@ enum PageCaptureFlow {
 /// takes it, a drag takes a region, and its bar takes the visible area or the whole page
 @MainActor
 final class CapturePicker: NSView {
-    private let tab: BrowserTab
+    private let tab: CapturePage
     private let dim = CAShapeLayer()
     private let outline = CAShapeLayer()
     private let sizeLabel = CATextLayer()
@@ -84,7 +85,7 @@ final class CapturePicker: NSView {
     private(set) var hovered: CGRect?
     private(set) var dragged: CGRect?
 
-    init(tab: BrowserTab) {
+    init(tab: CapturePage) {
         self.tab = tab
         super.init(frame: .zero)
         wantsLayer = true
@@ -255,7 +256,7 @@ private struct CapturePickerBar: View {
                 .font(.system(size: 12, weight: .medium))
                 .padding(.leading, 12)
                 .padding(.trailing, 6)
-            InfoButton("↑ widens the outline to the enclosing element and ↓ narrows it. Return takes it; the page still scrolls.")
+            Capture.host.design.infoButton("↑ widens the outline to the enclosing element and ↓ narrows it. Return takes it; the page still scrolls.")
             choice("Visible Area", "macwindow", key: "V") { take(.visible) }
             choice("Full Page", "arrow.up.and.down.text.horizontal", key: "F") { take(.fullPage) }
             Button(action: cancel) {
@@ -265,7 +266,7 @@ private struct CapturePickerBar: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .tooltip("Cancel (esc)")
+            .tooltip("Cancel", keys: ["esc"])
         }
         .padding(5)
         .glassEffect(.regular, in: .capsule)
@@ -282,6 +283,6 @@ private struct CapturePickerBar: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .tooltip("Capture the \(title.lowercased()) (\(key))")
+        .tooltip("Capture the \(title.lowercased())", keys: [key])
     }
 }

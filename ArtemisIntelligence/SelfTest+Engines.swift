@@ -2,24 +2,9 @@
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
 #if ARTEMIS_LAB
-import AppIntents
-import AppKit
 import ArtemisKit
-import AVFoundation
-import CommonCrypto
-import Compression
-import CoreLocation
-import CryptoKit
-import JavaScriptCore
+import Foundation
 import Network
-import os
-import Sparkle
-import SQLite3
-import SwiftUI
-import Translation
-import UniformTypeIdentifiers
-import UserNotifications
-import WebKit
 
 extension SelfTest {
     /// the per-feature switches and an added engine, against a loopback stand-in for the server
@@ -34,8 +19,10 @@ extension SelfTest {
         keys.forEach(defaults.removeObject)
         let anyOn = { Intelligence.featureKeys.contains(where: Intelligence.isOn) }
 
-        record("engines: every feature is off on a fresh profile", !anyOn())
-        record("engines: and none can run", !Intelligence.featureKeys.contains { Intelligence.canRun($0) })
+        record(
+            "engines: only naming sorted folders is on in a fresh profile",
+            Intelligence.featureKeys.filter(Intelligence.isOn) == [Intelligence.sortTabsKey])
+        record("engines: and nothing else can run", !Intelligence.featureKeys.contains { $0 != Intelligence.sortTabsKey && Intelligence.canRun($0) })
 
         defaults.set(true, forKey: master)
         defaults.set(false, forKey: ask)
@@ -131,6 +118,73 @@ extension SelfTest {
         record(
             "engines: a private tab never asks an engine off this Mac",
             !Intelligence.canRun(ask, inPrivate: true) && Intelligence.canRun(ask))
+    }
+}
+
+/// a loopback stand-in for an OpenAI-compatible server
+final class EngineStub {
+    var listener: NWListener?
+    /// message contents handed out in order; the last one repeats
+    var replies: [String] = []
+    /// a field whose presence in a request is answered 400
+    var refuses: String?
+    private(set) var requests: [String] = []
+
+    func start() async -> UInt16? {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        guard let listener = try? NWListener(using: parameters) else { return nil }
+        self.listener = listener
+        listener.newConnectionHandler = { connection in
+            MainActor.assumeIsolated {
+                connection.start(queue: .main)
+                self.read(connection, Data())
+            }
+        }
+        return await withCheckedContinuation { continuation in
+            listener.stateUpdateHandler = { state in
+                switch state {
+                case .ready: continuation.resume(returning: listener.port?.rawValue)
+                case .failed, .cancelled: continuation.resume(returning: nil)
+                default: return
+                }
+                listener.stateUpdateHandler = nil
+            }
+            listener.start(queue: .main)
+        }
+    }
+
+    func stop() { listener?.cancel() }
+
+    func read(_ connection: NWConnection, _ buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, _, _ in
+            MainActor.assumeIsolated {
+                guard let data else { return connection.cancel() }
+                let buffer = buffer + data
+                let text = String(decoding: buffer, as: UTF8.self)
+                guard let head = text.range(of: "\r\n\r\n") else { return self.read(connection, buffer) }
+                let length = text[..<head.lowerBound].split(separator: "\r\n")
+                    .first { $0.lowercased().hasPrefix("content-length:") }
+                    .flatMap { Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) } ?? 0
+                guard text[head.upperBound...].utf8.count >= length else { return self.read(connection, buffer) }
+                self.requests.append(text)
+                let (status, body) = self.response(to: text)
+                let reply =
+                    "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\n"
+                    + "Connection: close\r\n\r\n\(body)"
+                connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+    }
+
+    func response(to request: String) -> (status: String, body: String) {
+        if request.hasPrefix("GET") { return ("200 OK", #"{"data":[{"id":"stub-model"}]}"#) }
+        if !request.contains("stub-model") { return ("400 Bad Request", #"{"error":"no such model"}"#) }
+        if let refuses, request.contains(refuses) { return ("400 Bad Request", #"{"error":"unsupported"}"#) }
+        let content = replies.count > 1 ? replies.removeFirst() : replies.first ?? ""
+        let body = try! JSONSerialization.data(
+            withJSONObject: ["choices": [["message": ["role": "assistant", "content": content]]]])
+        return ("200 OK", String(decoding: body, as: UTF8.self))
     }
 }
 #endif

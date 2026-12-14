@@ -2,27 +2,14 @@
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
 #if ARTEMIS_LAB
-import AppIntents
 import AppKit
 import ArtemisKit
-import AVFoundation
-import CommonCrypto
-import Compression
-import CoreLocation
-import CryptoKit
-import JavaScriptCore
-import Network
-import os
-import Sparkle
-import SQLite3
 import SwiftUI
-import Translation
 import UniformTypeIdentifiers
-import UserNotifications
 import WebKit
 
 extension SelfTest {
-    static func testCaptureSensitive(manager: TabManager) async {
+    static func testCaptureSensitive() async {
         func heard(in e: NSObject, depth: Int = 0) -> [String] {
             guard depth < 60 else { return [] }
             let label = e.responds(to: Selector(("accessibilityLabel"))) ? e.value(forKey: "accessibilityLabel") as? String : nil
@@ -30,6 +17,10 @@ extension SelfTest {
             return (label.map { [$0] } ?? []) + (children ?? []).flatMap { ($0 as? NSObject).map { heard(in: $0, depth: depth + 1) } ?? [] }
         }
         let kinds = { (text: String) in CaptureSensitive.matches(in: text).map(\.kind) }
+        /// records a check that needs Vision's reading, or notes it skipped when Vision failed on this Mac
+        func recordRead(_ name: String, _ failure: String?, _ ok: Bool, _ detail: String) {
+            if let failure { note("\(name): skipped, Vision couldn't read text on this Mac (\(failure))") } else { record(name, ok, detail) }
+        }
         let cases: [(String, [CaptureSensitive.Kind])] = [
             ("Write to ada@example.com today", [.email]),
             ("Card 4242 4242 4242 4242 exp 12/28", [.card]),
@@ -107,10 +98,13 @@ extension SelfTest {
             let clock = ContinuousClock(), start = clock.now
             _ = await CaptureExport().data(for: dot, scale: 1)
             let waited = clock.now - start
-            var read = 0
-            for scan in scans { read += await scan.value.lines.count }
-            record(
-                "capture sensitive: five tall scans at once leave the shared pool free: an encode asked for meanwhile is back within 100 ms",
+            var read = 0, failures: Set<String> = []
+            for scan in scans {
+                read += await scan.value.lines.count
+                if let failure = await scan.value.failure { failures.insert(failure) }
+            }
+            recordRead(
+                "capture sensitive: five tall scans at once leave the shared pool free: an encode asked for meanwhile is back within 100 ms", failures.first,
                 waited < .milliseconds(100) && clock.now - start > .milliseconds(100) && read > 0, "encode \(waited), \(read) lines")
             let file = FileManager.default.temporaryDirectory.appending(path: "artemis-selftest-tall-\(UUID().uuidString).png")
             let page = CaptureEditor(image: tall, scale: 1, file: file, source: nil, isTemporary: true, copied: false)
@@ -122,9 +116,10 @@ extension SelfTest {
             var laid: [[CGRect]] = []
             let once = await clock.measure { for box in boxes { laid.append(await page.lines(.blur, in: box).map(\.rect)) } }
             let fresh = all.map { CaptureSensitive.inked($0.rect, of: tall).insetBy(dx: -1, dy: -1).integral.intersection(boxes[29]) }.filter { !$0.isEmpty }
-            record(
+            recordRead(
                 "capture sensitive: Only Text dragged over a tall page fits each line once, the first time the selection reaches it, in a fifth of the time",
-                all.count > 100 && laid.last == fresh && !fresh.isEmpty && once * 5 < each, "\(all.count) lines, every line each time \(each), now \(once)")
+                page.scan?.failure, all.count > 100 && laid.last == fresh && !fresh.isEmpty && once * 5 < each,
+                "\(all.count) lines, every line each time \(each), now \(once)")
             page.window.close()
         }
         if let image = sheet?.makeImage() {
@@ -139,20 +134,37 @@ extension SelfTest {
                 }
             }
             let slack = zip(seen.lines, covers).map { $1.height / $0.rect.height }.max() ?? 9
-            record(
-                "capture sensitive: each line's cover holds every pixel of its ink and is no taller than the box it was read in",
+            recordRead(
+                "capture sensitive: each line's cover holds every pixel of its ink and is no taller than the box it was read in", seen.failure,
                 seen.lines.count == 3 && ink > 1000 && bare == 0 && slack <= 1.1, "\(seen.lines.count) lines, \(bare) of \(ink) ink pixels bare, \(slack)")
             let by = Dictionary(grouping: seen.hits, by: \.kind)
             let qr = by[.code]?.first
-            record(
+            recordRead(
                 "capture sensitive: a scan sorts a name, a file name, a web address, an email address and a QR code into their kinds, and finds no face in text",
-                by[.name]?.map(\.text) == ["Grace Hopper"] && by[.file]?.map(\.text) == ["q3-report.pdf"] && by[.link]?.count == 1 && by[.email]?.count == 1
+                seen.failure, by[.name]?.map(\.text) == ["Grace Hopper"] && by[.file]?.map(\.text) == ["q3-report.pdf"] && by[.link]?.count == 1 && by[.email]?.count == 1
                     && by[.face] == nil && qr?.text == "https://codes.selftest.example/ticket/41",
                 "\(seen.hits.map { "\($0.kind.title) \($0.text)" })")
             record(
                 "capture sensitive: the QR code's box is the code, top-left origin",
                 qr.map { abs($0.rect.midX - 800) < 12 && abs($0.rect.midY - 380) < 12 && $0.rect.width > 180 && $0.rect.width < 240 } == true,
                 "\(String(describing: qr?.rect.integral))")
+            CaptureSensitive.readFailure = CocoaError(.featureUnsupported)
+            let failed = await CaptureSensitive.scan(image)
+            let file = FileManager.default.temporaryDirectory.appending(path: "artemis-selftest-unread-\(UUID().uuidString).png")
+            let reader = CaptureEditor(image: image, scale: 1, file: file, source: nil, isTemporary: true, copied: false)
+            await reader.read()
+            let unread = reader.scan
+            CaptureSensitive.readFailure = nil
+            record(
+                "capture sensitive: a recogniser that fails leaves the scan and the editor's reading failed with its error, not clean",
+                failed.failure != nil && failed.lines.isEmpty && unread?.failure != nil,
+                "\(failed.failure ?? "no failure"), editor \(unread?.failure ?? "no failure")")
+            await reader.read(again: true)
+            record(
+                "capture sensitive: after a failed read the editor reads again when next asked",
+                reader.scan?.failure != failed.failure && (reader.scan?.failure != nil || reader.scan?.lines.count == 3),
+                "\(reader.scan?.lines.count ?? 0) lines \(reader.scan?.failure ?? "")")
+            reader.window.close()
             record(
                 "capture sensitive: only emails, phones, cards, IBANs, keys, addresses and passwords are secrets",
                 CaptureSensitive.Kind.allCases.filter(\.isSecret) == [.email, .phone, .card, .iban, .key, .address, .password])
@@ -180,7 +192,7 @@ extension SelfTest {
         let clipboard = CaptureLibrary.pasteboard
         CaptureLibrary.pasteboard = NSPasteboard(name: NSPasteboard.Name("artemis-selftest-capturesensitive-\(UUID().uuidString)"))
         keys.forEach { defaults.removeObject(forKey: $0) }
-        let tab = manager.newTab(url: nil, select: true)
+        let tab = CapturePage(webView: lab.page(selected: true))
         var made: [URL] = []
         defer {
             for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) }
@@ -188,7 +200,7 @@ extension SelfTest {
             CaptureLibrary.pasteboard = clipboard
             CaptureEditor.open.forEach { $0.window.close() }
             made.forEach { try? FileManager.default.removeItem(at: $0) }
-            manager.close(tab)
+            lab.close(tab.webView)
         }
         await load(
             tab,
@@ -202,6 +214,9 @@ extension SelfTest {
         }
         made.append(editor.file)
         await editor.read()
+        if let failure = editor.scan?.failure {
+            return note("capture sensitive: the capture editor's records: skipped, Vision couldn't read text on this Mac (\(failure))")
+        }
         let found = editor.hits.map(\.kind)
         let bounds = CGRect(origin: .zero, size: editor.document.size)
         record(

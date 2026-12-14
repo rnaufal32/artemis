@@ -113,8 +113,8 @@ enum SelfTest {
         }
 
         // the user's real switches, as the tidy pipeline reads them
-        out.append("tidy titles job: \(Intelligence.isOn(Intelligence.tidyTitlesKey))")
-        out.append("readiness: \(Intelligence.readiness)")
+        out.append("tidy titles job: \(UserDefaults.standard.bool(forKey: IntelligenceKeys.tidyTitles))")
+        out.append("readiness: \(Addons.intelligence?.readinessNote ?? "no add-on")")
         flush()
 
         // live wiring under the user's own settings: pin a tab with a long settled title
@@ -136,7 +136,7 @@ enum SelfTest {
                 if name != nil { break }
             }
             out.append("live pin: generated name=\(name ?? "NONE after 10s")")
-        out.append("last model failure: \(await Intelligence.shared.lastFailure ?? "none")")
+        out.append("last model failure: \(await (Addons.intelligence as? IntelligenceSelfTests)?.lastFailure() ?? "none")")
             manager.close(tab)
             flush()
 
@@ -165,7 +165,7 @@ enum SelfTest {
             flush()
         }
 
-        guard Intelligence.isReady else {
+        guard (Addons.intelligence?.isReady ?? false) else {
             out.append("stopping — the model isn't available")
             return flush()
         }
@@ -181,16 +181,16 @@ enum SelfTest {
         }
 
         await timed("tidy title") {
-            await Intelligence.shared.tidyTitle(
+            await Addons.intelligence?.tidyTitle(
                 pageTitle: "Fix: WKWebView doesn't fire didFinish when loading local HTML - Stack Overflow",
                 host: "stackoverflow.com")
         }
         await timed("tidy title 2") {
-            await Intelligence.shared.tidyTitle(
+            await Addons.intelligence?.tidyTitle(
                 pageTitle: "(3) Slack | #eng-frontend | Acme", host: "app.slack.com")
         }
         await timed("short title") {
-            await Intelligence.shared.tidyTitle(pageTitle: "Hacker News", host: "news.ycombinator.com")
+            await Addons.intelligence?.tidyTitle(pageTitle: "Hacker News", host: "news.ycombinator.com")
                 ?? "<skipped, already short>"
         }
         let page = """
@@ -199,9 +199,9 @@ enum SelfTest {
             Breeding is triggered by the mast fruiting of the rimu tree, which happens every two to
             four years. The population now stands at just over two hundred and fifty birds.
             """
-        await timed("answer") { await Intelligence.shared.answer(question: "how many are left?", pageText: page) }
+        await timed("answer") { await Addons.intelligence?.answer(question: "how many are left?", pageText: page) }
         await timed("answer (absent)") {
-            await Intelligence.shared.answer(question: "who discovered them?", pageText: page)
+            await Addons.intelligence?.answer(question: "who discovered them?", pageText: page)
         }
 
         out.append("")
@@ -269,15 +269,15 @@ enum SelfTest {
                 to: AppStorageLocation.devFile("artemis-name-bench", "log"), atomically: true, encoding: .utf8)
         }
 
-        out.append("readiness: \(Intelligence.readiness)")
+        out.append("readiness: \(Addons.intelligence?.readinessNote ?? "no add-on")")
         flush()
-        guard Intelligence.isReady else {
+        guard (Addons.intelligence?.isReady ?? false) else {
             out.append("stopping — the model isn't available")
             return flush()
         }
 
         // warm the model so the first measured call isn't paying for model load
-        _ = await Intelligence.shared.tidyTitle(
+        _ = await Addons.intelligence?.tidyTitle(
             pageTitle: "Warming the on-device model up before measuring anything",
             host: "warmup.example")
 
@@ -293,8 +293,8 @@ enum SelfTest {
             var millis: [Double] = []
             for _ in 0..<repeats {
                 let start = Date()
-                let name = await Intelligence.shared.tidyTitle(
-                    pageTitle: fixture.title, host: fixture.host, context: fixture.context)
+                let name = await Addons.intelligence?.tidyTitle(
+                    pageTitle: fixture.title, host: fixture.host, context: fixture.context, isFrontPage: false)
                 let ms = Date().timeIntervalSince(start) * 1000
                 answers.append(name ?? "<nil>")
                 millis.append(ms)
@@ -573,7 +573,7 @@ enum SelfTest {
             return names.compactMap { ContextTier(rawValue: String($0)) }
         }()
 
-        guard Intelligence.isReady else {
+        guard (Addons.intelligence?.isReady ?? false) else {
             debugLog("sweep: the model isn't available")
             return NSApp.terminate(nil)
         }
@@ -592,9 +592,10 @@ enum SelfTest {
                 let context = tier.build(from: page)
                 let start = Date()
                 let path = URL(string: page["url"] as? String ?? "")?.path() ?? "/"
-                let attempt = await Intelligence.shared.attemptTidyTitle(
+                guard let attempt = await (Addons.intelligence as? IntelligenceSelfTests)?.attemptTidyTitle(
                     pageTitle: title, host: host, context: context,
                     isFrontPage: path.isEmpty || path == "/")
+                else { continue }
                 let row: [String: Any] = [
                     "url": page["url"] as? String ?? "",
                     "host": host,
@@ -1128,7 +1129,7 @@ enum SelfTest {
         failed = 0
 
         // the suite's model jobs run on Apple's model, whatever engines this profile chose
-        let engineKeys = Intelligence.featureKeys.map(Intelligence.engineKey)
+        let engineKeys = IntelligenceKeys.all.map(IntelligenceKeys.engine)
         let engineChoices = engineKeys.map(UserDefaults.standard.string(forKey:))
         engineKeys.forEach(UserDefaults.standard.removeObject)
 
@@ -1169,7 +1170,7 @@ enum SelfTest {
         // no group may raise a real Touch ID or password sheet; groups that count checks swap in their own
         OwnerUnlock.check = { _ in true }
         // the AI and web-app records need their add-ons; group "without-<id>" runs the others with that one removed
-        for id in [Addons.ID.webApps, .intelligence, .agent, .capture] {
+        for id in [Addons.ID.webApps, .intelligence, .agent, .capture, .easels] {
             guard groups.contains("without-\(id.rawValue)") else {
                 await Addons.shared.install(id)
                 continue
@@ -1264,7 +1265,8 @@ enum SelfTest {
             ("autofillunlock", { await testAutofillUnlock(manager: manager) }),
             ("cardvault", { await testCardVault(manager: manager, shots: false) }),
             ("chromedisguise", { await testChromeDisguise(manager: manager) }),
-            ("intelligence", { await testIntelligence(manager: manager) }),
+            ("intelligence", { await testIntelligencePlugin(manager: manager) }),
+            ("engines", { await testIntelligencePlugin("engines") }),
             ("agentgate", {
                 await agentOn {
                     await testAgentGate(manager: manager)
@@ -1328,12 +1330,16 @@ enum SelfTest {
             ("siteblocking", { await testSiteBlocking() }),
             ("privacycleaner", { await testPrivacyCleaner(manager: manager) }),
             ("printing", { await testPrinting(manager: manager) }),
-            ("capture", { await testCapture(manager: manager) }),
-            ("captureexport", { await testCaptureExport(manager: manager) }),
-            ("captureruler", { await testCaptureRuler() }),
-            ("capturespeed", { await testCaptureSpeed() }),
-            ("captureedges", { await testCaptureEdges(manager: manager) }),
-            ("capturesensitive", { await testCaptureSensitive(manager: manager) }),
+            ("captureoffer", { await testCaptureOffer(manager: manager) }),
+            ("capture", { await testCapturePlugin("capture", manager: manager) }),
+            ("captureexport", { await testCapturePlugin("captureexport", manager: manager) }),
+            ("captureruler", { await testCapturePlugin("captureruler", manager: manager) }),
+            ("capturespeed", { await testCapturePlugin("capturespeed", manager: manager) }),
+            ("captureedges", { await testCapturePlugin("captureedges", manager: manager) }),
+            ("capturesensitive", { await testCapturePlugin("capturesensitive", manager: manager) }),
+            ("easels", { await testEasels(manager: manager) }),
+            ("easelcanvas", { await testEaselPlugin("easelcanvas", manager: manager) }),
+            ("easellive", { await testEaselLive(manager: manager) }),
             ("shortcuts", { await testShortcuts(manager: manager) }),
             ("hibernation", { await testHibernation(manager: manager) }),
             ("tabsleep", { await testTabSleep(manager: manager) }),
@@ -1420,7 +1426,6 @@ enum SelfTest {
             ("tabswitcher", { await testTabSwitcher(manager: manager) }),
             ("deletekey", { await testDeleteKey(manager: manager) }),
             ("chromedisguiseheaders", { await testChromeDisguiseHeaders(manager: manager) }),
-            ("engines", { await testEngines() }),
             ("iconaddons", { await testIconAddons() }),
             ("addons", {
                 await testAddons()
@@ -1497,6 +1502,7 @@ enum SelfTest {
         if groups.contains("tabbardemo") { await demoTabBar(manager: manager) }
         // only when named: it holds each scene until an outside capture (tools/addons/shots.sh)
         if groups.contains("addonshots") { await stageAddonShots(manager: manager) }
+        if groups.contains("easelsshots") { await stageEaselsShots(manager: manager) }
         // only when named: it writes pictures of the lab's own window
         if groups.contains("devmodeshots") { await stageDevModeShots(manager: manager) }
         if groups.contains("designshots") { await stageDesignShots(manager: manager) }

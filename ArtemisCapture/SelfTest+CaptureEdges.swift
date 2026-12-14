@@ -2,31 +2,18 @@
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
 #if ARTEMIS_LAB
-import AppIntents
 import AppKit
 import ArtemisKit
-import AVFoundation
-import CommonCrypto
-import Compression
-import CoreLocation
-import CryptoKit
-import JavaScriptCore
-import Network
-import os
-import Sparkle
-import SQLite3
 import SwiftUI
-import Translation
 import UniformTypeIdentifiers
-import UserNotifications
 import WebKit
 
 extension SelfTest {
-    static func testCaptureEdges(manager: TabManager) async {
+    static func testCaptureEdges() async {
         let board = NSPasteboard(name: NSPasteboard.Name("artemis-selftest-captureedges-\(UUID().uuidString)"))
         let clipboard = CaptureLibrary.pasteboard
         CaptureLibrary.pasteboard = board
-        let tab = manager.newTab(url: nil, select: true), other = manager.newTab(url: nil, select: false)
+        let tab = CapturePage(webView: lab.page(selected: true)), other = CapturePage(webView: lab.page(selected: false))
         let locked = FileManager.default.temporaryDirectory.appending(path: "artemis-selftest-captureedges-\(UUID().uuidString)")
         var made: [URL] = []
         defer {
@@ -37,8 +24,8 @@ extension SelfTest {
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: CaptureLibrary.folder.path)
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
             try? FileManager.default.removeItem(at: locked)
-            manager.close(other)
-            manager.close(tab)
+            lab.close(other.webView)
+            lab.close(tab.webView)
         }
         func rgb(_ image: CGImage?, _ x: Int, _ y: Int) -> [Int] {
             guard let image, let color = NSBitmapImageRep(cgImage: image).colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return [] }
@@ -58,7 +45,7 @@ extension SelfTest {
         let page = tab.webView
         await settle { page.window != nil && !page.bounds.isEmpty }
         guard let window = page.window else { return record("capture edges: the page is in a window", false) }
-        let screen = window.backingScaleFactor, cap = BrowserTab.capturePixelCap
+        let screen = window.backingScaleFactor, cap = lab.pixelCap
 
         let full = await tab.capture(.fullPage)
         let shape = full.map { CGFloat($0.height) / CGFloat($0.width) } ?? 0, asked = 30_000 / page.bounds.width
@@ -87,16 +74,16 @@ extension SelfTest {
         await load(tab, html: tall("#f00", 400), at: "https://capture.selftest.example/before")
 
         await load(other, html: tall("#0a0", 400), at: "https://capture.selftest.example/other")
-        let group = manager.createSplit([tab, other], anchor: tab)
+        let unsplit = lab.split([tab.webView, other.webView])
         await settle { other.webView.window != nil && page.bounds.width < window.frame.width * 0.75 }
         try? await Task.sleep(for: .milliseconds(500))
         let pane = await tab.capture(.visible), beside = await other.capture(.visible)
         record(
             "capture edges: in a split each pane is captured alone, at its own size",
-            group != nil && pane.map { CGFloat($0.width) == (page.bounds.width * screen).rounded() } == true
+            pane.map { CGFloat($0.width) == (page.bounds.width * screen).rounded() } == true
                 && red(rgb(pane, (pane?.width ?? 0) - 3, 5)) && green(rgb(beside, 3, 5)),
             "\(pane?.width ?? 0) px for \(page.bounds.width) pt, edges \(rgb(pane, (pane?.width ?? 0) - 3, 5)) \(rgb(beside, 3, 5))")
-        group.map(manager.dissolveSplit)
+        unsplit()
 
         // a folder that can't be written: the system's own words for why, on the window that asked
         func said(_ window: NSWindow) -> String? {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Fin. Additional terms under GPL section 7 apply: see LICENSE-ADDITIONAL-TERMS.
 
+import ArtemisKit
 import CoreGraphics
 import Foundation
 import NaturalLanguage
@@ -84,6 +85,8 @@ nonisolated enum CaptureSensitive {
         let unsure: [Unsure]
         /// QR and barcode payloads
         let codes: [String]
+        /// Vision's error for a part of the image it could not read, which may then hold more than was found
+        var failure: String?
 
         /// `hits`, and each of the first `asked` of `unsure` that `verdicts` calls a secret; verdicts of
         /// another count are ignored
@@ -118,6 +121,8 @@ nonisolated enum CaptureSensitive {
     private static let reach = 400
     /// bands read at once; nine concurrent text requests never return from the Neural Engine
     private static let lanes = 2
+    /// a self-test's stand-in for a failing recogniser: every Vision request throws it
+    nonisolated(unsafe) static var readFailure: (any Error)?
     /// Vision blocks its thread and waits on the shared pool: reads never run on that pool
     private static let vision = DispatchQueue(label: "dev.findles.Artemis.capture.scan", qos: .userInitiated, attributes: .concurrent)
 
@@ -130,8 +135,8 @@ nonisolated enum CaptureSensitive {
     /// all rects are in `image` pixels with a TOP-LEFT origin (Vision's are normalised bottom-left: convert)
     @concurrent static func scan(_ image: CGImage) async -> Scan {
         let tops = Array(stride(from: 0, to: max(image.height - overlap, 1), by: band - overlap))
-        let bands = await withTaskGroup(of: ([Read], [String], [Hit]).self) { group in
-            var bands: [([Read], [String], [Hit])] = []
+        let bands = await withTaskGroup(of: ([Read], [String], [Hit], String?).self) { group in
+            var bands: [([Read], [String], [Hit], String?)] = []
             for (index, top) in tops.enumerated() {
                 if index >= lanes, let done = await group.next() { bands.append(done) }
                 group.addTask {
@@ -192,15 +197,26 @@ nonisolated enum CaptureSensitive {
                 Hit(id: $0, kind: $1.kind, text: $1.text, rect: $1.kind == .face || $1.kind == .code ? $1.rect : fitted($1.rect, of: image), outline: $1.outline)
             },
             unsure: Array(reads.flatMap(\.unsure).prefix(24)),
-            codes: bands.flatMap(\.1).filter { seen.insert($0).inserted })
+            codes: bands.flatMap(\.1).filter { seen.insert($0).inserted },
+            failure: bands.lazy.compactMap(\.3).first)
     }
 
-    /// the lines whose centres fall in `owned` rows of the band `top..<bottom`, and the barcode payloads, codes and faces around it
-    private static func read(_ image: CGImage, top: Int, bottom: Int, owned: Range<Int>) -> ([Read], [String], [Hit]) {
+    /// the lines whose centres fall in `owned` rows of the band `top..<bottom`, the barcode payloads, codes and faces around it,
+    /// and Vision's error if a request failed
+    private static func read(_ image: CGImage, top: Int, bottom: Int, owned: Range<Int>) -> ([Read], [String], [Hit], String?) {
+        var failure: String?
+        func perform(_ requests: [VNRequest], on picture: CGImage) {
+            do {
+                if let readFailure { throw readFailure }
+                try VNImageRequestHandler(cgImage: picture).perform(requests)
+            } catch {
+                failure = failure ?? "\(error)"
+            }
+        }
         let codes = VNDetectBarcodesRequest(), faces = VNDetectFaceLandmarksRequest()
         let around = max(0, top - reach)..<min(image.height, bottom + reach)
         if let crop = image.cropping(to: CGRect(x: 0, y: around.lowerBound, width: image.width, height: around.count)) {
-            try? VNImageRequestHandler(cgImage: crop).perform([codes, faces])
+            perform([codes, faces], on: crop)
         }
         let payloads = (codes.results ?? []).compactMap(\.payloadStringValue)
         let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
@@ -242,12 +258,12 @@ nonisolated enum CaptureSensitive {
         }
         let sights = (codes.results ?? []).map { sight(.code, $0.payloadStringValue ?? "Code", $0.boundingBox, grown: 0.04) }
             + (faces.results ?? []).map(face)
-        guard let band = image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: bottom - top)) else { return ([], payloads, sights) }
+        guard let band = image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: bottom - top)) else { return ([], payloads, sights, failure) }
         let text = VNRecognizeTextRequest()
         text.recognitionLevel = .accurate
         text.usesLanguageCorrection = false
         text.automaticallyDetectsLanguage = true
-        try? VNImageRequestHandler(cgImage: band).perform([text])
+        perform([text], on: band)
 
         let width = CGFloat(band.width), height = CGFloat(band.height)
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
@@ -281,7 +297,7 @@ nonisolated enum CaptureSensitive {
                     Unsure(text: String(string[$0]), line: string, rect: box(candidate, $0, line: rect))
                 })
         }
-        return (reads, payloads, sights)
+        return (reads, payloads, sights, failure)
     }
 
     /// a hit's `rect` fitted to its ink a pixel clear, no further along its line than a quarter of its height

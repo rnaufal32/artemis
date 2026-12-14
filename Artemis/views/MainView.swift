@@ -349,8 +349,8 @@ struct MainView: View {
             // everything below runs once per app, not per window
             guard BrowserWindows.shared.claimLaunchWork() else { return }
 
-            if Intelligence.isOn(Intelligence.tidyTitlesKey) {
-                Task { await Intelligence.shared.prewarmChores() }
+            if UserDefaults.standard.bool(forKey: IntelligenceKeys.tidyTitles) {
+                Task { await Addons.intelligence?.prewarmChores() }
             }
             #if ARTEMIS_LAB
                 // dev hook: ARTEMIS_DIAG=ext dumps extension runtime state
@@ -991,11 +991,14 @@ private struct CollapsedDownloadOverlay: View {
     var body: some View {
         ZStack {
             if collapsed, !peeking {
-                DownloadPill(isLanding: true)
-                    .frame(width: 240)
-                    .padding(.leading, max(edgeInset, 0) + 12)
-                    .padding(.bottom, max(edgeInset, 0) + 12)
-                    .environment(\.chromeInk, tabManager.blendedInk)
+                VStack(spacing: 8) {
+                    DownloadPill(isLanding: true)
+                    AgentPill()
+                }
+                .frame(width: 240)
+                .padding(.leading, max(edgeInset, 0) + 12)
+                .padding(.bottom, max(edgeInset, 0) + 12)
+                .environment(\.chromeInk, tabManager.blendedInk)
             }
         }
         .animation(Motion.pop, value: collapsed && DownloadManager.shared.shelf.isEmpty)

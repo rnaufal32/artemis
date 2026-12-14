@@ -26,7 +26,7 @@ struct FindBar: View {
     @State private var answerTask: Task<Void, Never>?
 
     private var canAsk: Bool {
-        Intelligence.canRun(Intelligence.askPageKey, inPrivate: tab.isPrivate)
+        Addons.canRun(IntelligenceKeys.askPage, inPrivate: tab.isPrivate)
     }
 
     var body: some View {
@@ -225,25 +225,26 @@ struct FindBar: View {
             let page = await PageText.focus(from: tab.webView)
             guard !Task.isCancelled else { return }
             askedPage = page?.text
+            let asksForSummary = Addons.intelligence?.asksForSummary(question) ?? false
             guard let page else {
-                reply = Intelligence.asksForSummary(question)
+                reply = asksForSummary
                     ? .page("There's no readable text on this page.") : .notStated
                 return
             }
-            var answer = await Intelligence.shared.answer(
+            var answer = await Addons.intelligence?.answer(
                 question: question, pageText: page.text, actions: page.actions)
             guard !Task.isCancelled else { return }
             // a fact outside the main region, such as a footer's phone number
-            if !Intelligence.asksForSummary(question),
+            if !asksForSummary,
                 answer?.localizedCaseInsensitiveContains("not stated") == true,
                 let whole = await PageText.extract(from: tab.webView), whole != page.text
             {
-                answer = await Intelligence.shared.answer(question: question, pageText: whole)
+                answer = await Addons.intelligence?.answer(question: question, pageText: whole)
                 guard !Task.isCancelled else { return }
             }
             let sentinel = answer?.lowercased()
                 .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)) == "not stated"
-            reply = sentinel && !Intelligence.asksForSummary(question)
+            reply = sentinel && !asksForSummary
                 ? .notStated : .page(answer ?? "Couldn't answer that one.")
         }
     }
@@ -256,14 +257,13 @@ struct FindBar: View {
         isThinking = true
         answerTask = Task {
             defer { if !Task.isCancelled { isThinking = false } }
-            let question = await Intelligence.shared.standalone(question: asked, pageText: askedPage)
+            let question = await Addons.intelligence?.standalone(question: asked, pageText: askedPage) ?? asked
             guard !Task.isCancelled else { return }
             resolved = question
             // freshness is judged on the words typed: a rewrite can drop "still" or "now"
-            let recalled: Intelligence.Recall =
-                Intelligence.needsLiveData(asked) ? .unsure : await Intelligence.shared.recall(question: question)
+            let recalled = Addons.intelligence?.needsLiveData(asked) == false ? await Addons.intelligence?.recall(question: question) : nil
             guard !Task.isCancelled else { return }
-            if case .known(let text) = recalled {
+            if let text = recalled {
                 reply = .known(text)
             } else {
                 reply = .excuse(Self.excuses.randomElement()!)

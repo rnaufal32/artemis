@@ -89,7 +89,7 @@ extension SelfTest {
         // `isReady` is read from view bodies and from menu item `.disabled(…)`,
         // which macOS re-evaluates whenever a menu opens — it must not be a
         // round trip to the model framework
-        let readyTime = measure(iterations: 2000) { _ = Intelligence.isReady }
+        let readyTime = measure(iterations: 2000) { _ = (Addons.intelligence?.isReady ?? false) }
         record(
             "perf: the model's readiness is a cheap read",
             readyTime < 0.00002, "\(ms(readyTime)) per read")
