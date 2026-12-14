@@ -1316,6 +1316,7 @@ enum SelfTest {
                 }
             ),
             ("answers", { await testAnswers(manager: manager) }),
+            ("askhistory", { await testAskHistory(manager: manager) }),
             ("answershots", { await testAnswerShots(manager: manager) }),
             ("converter", { await testConverter() }),
             ("sitehides", { await testSiteHides() }),
@@ -1503,6 +1504,8 @@ enum SelfTest {
         if groups.contains("spaceheadershots") { await stageSpaceHeaderShots(manager: manager) }
         if groups.contains("zapshots") { await stageZapShots(manager: manager) }
         if groups.contains("watchpageshots") { await stageWatchPageShots(manager: manager) }
+        if groups.contains("askhistoryshots") { await testAskHistoryShots(manager: manager) }
+        if groups.contains("askhistoryshots") { await testAskHistoryShots(manager: manager) }
 
         forgetTestTraces(manager)
         for (key, choice) in zip(engineKeys, engineChoices) { UserDefaults.standard.set(choice, forKey: key) }

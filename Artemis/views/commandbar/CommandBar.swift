@@ -38,6 +38,10 @@ struct CommandBar: View {
     /// item list can stay a synchronous function of what's typed
     @State private var textHits: [PageTextHit] = []
     @State private var suggestions: [String] = []
+    /// pages found for a question about the past, under "From your history"
+    @State private var recall: [RecallHit] = []
+    /// true once the arrows have picked a row for this input, which a late section then leaves alone
+    @State private var hasChosen = false
     /// an answer worked out after the keystroke, keyed by what it's for; nil once nothing was found
     @State private var late: (request: LateAnswer, answer: Answer?)?
     /// the engine the magnifier's menu picked for this bar only
@@ -232,6 +236,21 @@ struct CommandBar: View {
             textHits = hits
             refresh()
         }
+        // a question about the past: what's local lands at once, the model's order and reasons after
+        .task(id: typed) {
+            let found = scope == nil ? await HistoryRecall.find(typed, for: tabManager) : nil
+            guard !Task.isCancelled else { return }
+            guard let found else {
+                if !recall.isEmpty { show([]) }
+                return
+            }
+            show(found.hits)
+            guard !found.hits.isEmpty, HistoryRecall.reranker != nil || Intelligence.canRun(Intelligence.askHistoryKey) else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let picked = await HistoryRecall.rerank(found.query.question, found.hits), !Task.isCancelled
+            else { return }
+            show(picked)
+        }
         // engine completions: opt-in, never from incognito, and debounced
         // so a fast typist doesn't fire a request per character
         .task(id: typed) {
@@ -328,10 +347,18 @@ struct CommandBar: View {
         tabBang = scope == nil ? Bangs.tabTarget(typed) : nil
         items = engine.items(
             input: typed, scope: scope, textHits: textHits, suggestions: suggestions, autofill: fill,
-            answer: late?.answer)
+            answer: late?.answer, recall: recall)
         selectedIndex =
             held.flatMap { id in items.firstIndex { $0.id == id } }
             ?? min(selectedIndex, items.count - 1)
+    }
+
+    /// the section's top row takes ↵ from a web search of the question, until the arrows pick a row
+    private func show(_ hits: [RecallHit]) {
+        recall = hits
+        refresh()
+        guard !hasChosen, selected?.isSearch == true, let top = items.firstIndex(where: { $0.isRecall }) else { return }
+        selectedIndex = top
     }
 
     /// what ⌘C, ↵ and Tab take from an answer: the chosen box's value
@@ -480,6 +507,7 @@ struct CommandBar: View {
         query = ""
         textHits = []
         suggestions = []
+        recall = []
         late = nil
         searchEngine = nil
     }
@@ -609,10 +637,20 @@ struct CommandBar: View {
         let limit = scope == nil ? CommandBarEngine.rowLimit : Metrics.scopedRows
         let rows = items.reduce(0) { $0 + $1.rows }
         let visible = CGFloat(min(rows, limit))
+        let recallStart = items.firstIndex { $0.isRecall }
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        if index == recallStart {
+                            Text("From your history")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 12)
+                                .frame(maxWidth: .infinity, minHeight: Metrics.headerHeight, alignment: .bottomLeading)
+                                .padding(.bottom, 2)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         row(item, isSelected: index == selectedIndex)
                             .id(item.id)
                             .onTapGesture {
@@ -635,7 +673,7 @@ struct CommandBar: View {
             }
             .scrollDisabled(rows <= limit)
             .scrollIndicators(.never)
-            .frame(height: visible * Metrics.rowHeight + Metrics.inset * 2)
+            .frame(height: visible * Metrics.rowHeight + Metrics.inset * 2 + (recallStart == nil ? 0 : Metrics.headerHeight + 2))
             .onChange(of: selectedIndex) {
                 guard let id = selected?.id else { return }
                 proxy.scrollTo(id)
@@ -690,6 +728,14 @@ struct CommandBar: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+            }
+
+            if !isSelected, case .recall(let hit) = item.kind {
+                Text(hit.visited, format: .relative(presentation: .named))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
             }
 
             if !isSelected, case .action(let action) = item.kind,
@@ -865,7 +911,7 @@ struct CommandBar: View {
                     .frame(width: size, height: size)
             }
         case .scope(let mode): symbol(mode.symbol, size: size - 4)
-        case .closed, .history, .pageText, .openURL:
+        case .closed, .history, .pageText, .recall, .openURL:
             favicon(for: item.url?.host(), size: size)
         }
     }
@@ -976,6 +1022,7 @@ struct CommandBar: View {
         case .tab: "Open tab"
         case .closed: "Recently closed"
         case .history, .pageText: "History"
+        case .recall: "From your history"
         case .space: "Space"
         case .action: "Command"
         case .bang: "Search shortcut"
@@ -1004,7 +1051,7 @@ struct CommandBar: View {
         case .scope: return "Narrow"
         case .bang, .suggestion: return "Search"
         case .search, .recent: return "Search \((searchEngine ?? .current).label)"
-        case .history, .pageText, .openURL: return "Open"
+        case .history, .pageText, .recall, .openURL: return "Open"
         }
     }
 }

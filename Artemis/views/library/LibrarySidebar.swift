@@ -440,6 +440,8 @@ struct LibrarySidebar: View {
     @AppStorage(LibraryMode.storageKey) private var mode: LibraryMode = .archive
     @AppStorage(DownloadManager.folderKey) private var downloadsFolder = ""
     @State private var query = ""
+    /// the pages a question about the past found, for the query it was asked as
+    @State private var recalled: (query: String, urls: Set<URL>)?
     @State private var filter = DownloadFilter()
     @AppStorage(DownloadSort.storageKey) private var sort = DownloadSort.date
     @AppStorage(DownloadSort.ascendingKey) private var ascending = false
@@ -472,6 +474,7 @@ struct LibrarySidebar: View {
             .environment(\.layoutDirection, .leftToRight)
         }
         .task(id: [downloadsFolder] + finishedDownloads.map(\.path)) { files = await DownloadFile.loadAllOffMain(in: DownloadManager.folder) }
+        .task(id: mode == .history ? query : "") { await recall() }
     }
 
     // MARK: - Rail (arc-style left icon column)
@@ -555,37 +558,50 @@ struct LibrarySidebar: View {
     @ViewBuilder
     private var downloadsList: some View {
         let visible = visibleFiles
-        if files?.isEmpty == true {
+        let running = DownloadManager.shared.items.filter { $0.state == .downloading }
+        if files?.isEmpty == true, running.isEmpty {
             LibraryEmptyState(
                 title: "You haven't downloaded anything with Artemis yet!",
                 detail: "As soon as you do, it'll be right here.")
-        } else if files != nil, visible.isEmpty {
+        } else if files != nil, visible.isEmpty, running.isEmpty {
             LibraryEmptyState(
                 title: "No downloads match",
                 detail: "Try a different search or filter.")
         } else {
-            filledList(visible)
+            filledList(visible, running: running)
         }
     }
 
     // MARK: - History
 
-    /// newest first, matched the way the command bar matches history
-    private var visibleHistory: [HistoryEntry] {
+    /// newest first, matched the way the command bar matches history, or as a question about the past
+    static func history(
+        in store: HistoryStore, matching query: String, recalled: (query: String, urls: Set<URL>)?, hiding locked: Set<UUID>
+    ) -> [HistoryEntry] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let entries = tabManager.history.entries(hiding: SpaceLock.shared.lockedIDs)
-        guard !q.isEmpty else { return entries }
+        guard !q.isEmpty else { return store.entries(hiding: locked) }
+        let entries = store.entries
+        if let recalled, recalled.query == query {
+            return entries.filter { recalled.urls.contains($0.url) && !$0.isHidden(by: locked) }
+        }
         let mask = CommandMatcher.mask(q.utf8)
         let needle = Array(q.utf8)
         return entries.filter {
-            (mask & ~$0.searchMask) == 0 && CommandMatcher.contains(needle, $0.searchKey)
+            (mask & ~$0.searchMask) == 0 && !$0.isHidden(by: locked) && CommandMatcher.contains(needle, $0.searchKey)
         }
+    }
+
+    private func recall() async {
+        let found = mode == .history ? await HistoryRecall.find(query, for: tabManager, needsTerms: false, limit: 500) : nil
+        guard !Task.isCancelled else { return }
+        recalled = found.map { (query, Set($0.hits.map(\.url))) }
     }
 
     @ViewBuilder
     private var historyList: some View {
-        let visible = visibleHistory
-        if tabManager.history.entries(hiding: SpaceLock.shared.lockedIDs).isEmpty {
+        let locked = SpaceLock.shared.lockedIDs
+        let visible = Self.history(in: tabManager.history, matching: query, recalled: recalled, hiding: locked)
+        if tabManager.history.entries.allSatisfy({ $0.isHidden(by: locked) }) {
             LibraryEmptyState(
                 title: "No history yet",
                 detail: "Pages you visit will show up here.")

@@ -65,6 +65,8 @@ struct CommandItem: Identifiable {
         case closed(ClosedTab)
         case history(HistoryEntry)
         case pageText(PageTextHit)
+        /// a page found from a description of it, under "From your history"
+        case recall(RecallHit)
         case space(Space)
         case action(CommandAction)
         case bang(Bang?, trigger: String, query: String)
@@ -93,6 +95,7 @@ struct CommandItem: Identifiable {
         case .closed(let closed): closed.url
         case .history(let entry): entry.url
         case .pageText(let hit): hit.url
+        case .recall(let hit): hit.url
         case .openURL(let url): url
         default: nil
         }
@@ -100,6 +103,11 @@ struct CommandItem: Identifiable {
 
     var isSearch: Bool {
         if case .search = kind { return true }
+        return false
+    }
+
+    var isRecall: Bool {
+        if case .recall = kind { return true }
         return false
     }
 
@@ -119,6 +127,7 @@ struct CommandItem: Identifiable {
         case .action: 4
         case .answer: 5
         case .bang, .suggestion, .openURL, .search, .scope, .recent: 6
+        case .recall: 7
         }
     }
 
@@ -162,7 +171,7 @@ struct CommandBarEngine {
 
     func items(
         input: String, scope: CommandScope?, textHits: [PageTextHit], suggestions: [String],
-        autofill: CommandAutofill? = nil, answer: Answer? = nil
+        autofill: CommandAutofill? = nil, answer: Answer? = nil, recall: [RecallHit] = []
     ) -> [CommandItem] {
         let trimmed = input.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return recents(scope: scope) }
@@ -228,11 +237,17 @@ struct CommandBarEngine {
         var tail: [CommandItem] = []
         // an address in row 0 is never also offered as a search
         if !head.contains(where: { $0.isSearch || $0.url != nil }) { tail.append(searchItem(trimmed)) }
-        let room = Self.rowLimit - taken - matched.count - tail.count
+        // late too, so only into rows below what's shown; a page already listed isn't again
+        let shown = (head + matched).compactMap(\.url)
+        let recalled = recall.lazy
+            .filter { hit in !ContentBlocker.shared.isAdult(hit.url) && !shown.contains { sameTarget($0, hit.url) } }
+            .prefix(max(0, min(Self.recallRows, Self.rowLimit - taken - matched.count - tail.count)))
+            .map(recallItem)
+        let room = Self.rowLimit - taken - matched.count - tail.count - recalled.count
         tail += suggestions.prefix(max(0, min(4, room))).map(suggestionItem)
         // only into rows nothing else wanted, so it never pushes a row out
         if let answer, answer.trails, room - min(4, suggestions.count) >= 2 { tail.append(answerItem(answer)) }
-        return deduped(head + matched + tail)
+        return deduped(head + matched + recalled + tail)
     }
 
     /// what ↵ runs: a modifier means a page to open, which for an answer that only copies is the search under it
@@ -245,6 +260,8 @@ struct CommandBarEngine {
 
     /// rows the unscoped bar shows; it never scrolls
     static let rowLimit = 8
+    /// rows "From your history" takes at most
+    static let recallRows = 3
 
     /// where an answer's value is copied; the self-test gives its own
     static var pasteboard = NSPasteboard.general
@@ -512,11 +529,15 @@ struct CommandBarEngine {
         case .action(let action):
             action.run()
         case .closed(let closed):
+            // the row was built earlier: its space may have locked since
+            guard manager.reopenable.contains(where: { $0.id == closed.id }) else { break }
             if launch == .normal { manager.reopen(closed) } else { open(closed.url, launch) }
         case .history(let entry):
             if manager.kind != .incognito { manager.history.markTyped(entry.url) }
             open(entry.url, launch)
         case .pageText(let hit):
+            open(hit.url, launch)
+        case .recall(let hit):
             open(hit.url, launch)
         case .openURL(var url):
             // a missing file is a search
@@ -585,6 +606,12 @@ struct CommandBarEngine {
         CommandItem(
             id: "closed-\(closed.id)", kind: .closed(closed), title: closed.title,
             hint: Self.address(closed.url), ranges: ranges, score: score)
+    }
+
+    private func recallItem(_ hit: RecallHit) -> CommandItem {
+        CommandItem(
+            id: "recall-" + hit.id, kind: .recall(hit), title: hit.title,
+            hint: hit.why.isEmpty ? Self.address(hit.url) : hit.why, ranges: [], score: 0)
     }
 
     private func historyItem(
