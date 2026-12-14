@@ -3208,6 +3208,28 @@ final class TabManager {
         scheduleSave()
     }
 
+    /// what an import added, gone without an archive entry, a reopen or an undo step
+    func forgetImported(spaces gone: [Space], tabs: Set<UUID>, folders: Set<UUID>) {
+        undo.disableUndoRegistration()
+        defer { undo.enableUndoRegistration() }
+        for space in gone { deleteSpace(space) }
+        for space in spaces where space.tabs.contains(where: { tabs.contains($0.id) }) || space.folders.contains(where: { folders.contains($0.id) }) {
+            for tab in space.tabs where tabs.contains(tab.id) {
+                detachFromSplit(tab)
+                letGo(of: tab)
+            }
+            space.tabs.removeAll { tabs.contains($0.id) }
+            space.folders.removeAll { folders.contains($0.id) }
+            space.normalizeTree()
+        }
+        let favourites = profiles.flatMap(\.essentials).filter { tabs.contains($0.id) }
+        for profile in profiles { profile.essentials.removeAll { tabs.contains($0.id) } }
+        for tab in favourites { letGo(of: tab) }
+        forgetEssentials(favourites)
+        SpotlightIndex.forget(.items(tabs))
+        scheduleSave()
+    }
+
     func updateProfile(_ profile: Profile, name: String? = nil, icon: String? = nil, color: String? = nil) {
         if let name { profile.name = name }
         if let icon { profile.icon = icon }
