@@ -12,6 +12,8 @@ struct NavigationControls: View {
     @Environment(TabManager.self) private var tabManager
     var isCompact = false
     var onToggleSidebar: (() -> Void)? = nil
+    @State private var backMenu = HistoryMenu(forward: false)
+    @State private var forwardMenu = HistoryMenu(forward: true)
 
     var body: some View {
         let tab = tabManager.unlockedContentTab
@@ -39,8 +41,9 @@ struct NavigationControls: View {
             "chevron.left", size: 14, weight: .semibold, boxSize: SidebarMetrics.glassSide,
             enabled: tab?.canGoBack == true
         ) {
-            tab?.goBack()
+            if !backMenu.takeHeld() { tab?.goBack() }
         }
+        .historyMenu(backMenu, tab: tab)
         .tooltip("Back", keys: ["⌘", "["])
     }
 
@@ -49,8 +52,9 @@ struct NavigationControls: View {
             "chevron.right", size: 14, weight: .semibold, boxSize: SidebarMetrics.glassSide,
             enabled: tab?.canGoForward == true
         ) {
-            tab?.goForward()
+            if !forwardMenu.takeHeld() { tab?.goForward() }
         }
+        .historyMenu(forwardMenu, tab: tab)
         .tooltip("Forward", keys: ["⌘", "]"])
     }
 

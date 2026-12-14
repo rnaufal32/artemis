@@ -1960,7 +1960,7 @@ final class TabManager {
     }
 
     /// a link clicked with modifiers held
-    private func openLink(_ url: URL, as click: LinkClick, from tab: BrowserTab?) {
+    func openLink(_ url: URL, as click: LinkClick, from tab: BrowserTab?) {
         guard tab?.mayOpen(url) != false else { return }
         switch destination(of: click, isPrivate: tab?.isPrivate == true) {
         case nil:

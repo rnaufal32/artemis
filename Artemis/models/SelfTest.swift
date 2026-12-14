@@ -1210,6 +1210,7 @@ enum SelfTest {
             ("splitresizeholds", { testSplitResizeHolds(manager: manager); await testSplitDividerLetsGo() }),
             ("windowscopedmonitors", { await testWindowScopedMonitors(manager: manager) }),
             ("mousebuttons", { await testMouseBackForward() }),
+            ("backmenu", { await testBackMenu(manager: manager) }),
             ("middleclick", { await testSidebarMiddleClick(manager: manager) }),
             ("splitpanemoves", { testSplitPaneMoves(manager: manager) }),
             ("sitepermissions", { await testSitePermissions(manager: manager) }),

@@ -563,7 +563,7 @@ extension PasswordSiteDetail {
 /// an NSMenu at the pointer, so its items look and behave like the system's
 @MainActor
 enum NativeMenu {
-    private final class Item: NSObject {
+    final class Item: NSObject {
         let run: () -> Void
         init(_ run: @escaping () -> Void) { self.run = run }
         @objc func fire() { run() }

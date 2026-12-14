@@ -1604,7 +1604,7 @@ final class BrowserTab: NSObject, Identifiable {
 
     func goBack() { go(to: webView.backForwardList.backItem) }
     func goForward() { go(to: webView.backForwardList.forwardItem) }
-    private func go(to item: WKBackForwardListItem?) {
+    func go(to item: WKBackForwardListItem?) {
         guard let item else { return }
         asked = webView.go(to: item).map { ($0, { [weak self] in self?.go(to: item) }) }
     }
